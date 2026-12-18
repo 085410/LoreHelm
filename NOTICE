@@ -1,0 +1,11 @@
+LoreHelm Community Edition
+
+This distribution contains original contributions from the LoreHelm maintainers
+and modified code from LibreChat. The MIT copyright and permission notice is in
+LICENSE. The upstream release retained for source attribution is v0.8.7:
+https://github.com/LibreChat-AI/LibreChat/tree/9e74cc0e57b395926122bd4062c1fcedc48ed465
+
+The local RAG service carries a separate MIT notice and source record. See
+services/rag-api/LICENSE and services/rag-api/UPSTREAM.md. The dependency name
+@librechat/agents and compatibility identifiers for legacy imports retain
+their original names.

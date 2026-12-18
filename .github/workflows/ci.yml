@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  workspace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --no-audit
+      - run: npm run verify
+      - run: npx --no-install jest --config client/test/navigation/jest.config.cjs --runInBand
+      - run: ./scripts/install.sh --check
+  rag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: docker build --progress plain --file services/rag-api/Dockerfile.lite --tag lorehelm-rag-api:ci services/rag-api
+      - run: docker run --rm --entrypoint python lorehelm-rag-api:ci -m pip check

@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en-US" data-lorehelm-appearance="ember">
+  <head>
+    <meta charset="utf-8" />
+    <base href="/" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="LoreHelm" />
+    <meta name="application-name" content="LoreHelm" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="description" content="LoreHelm - AI Chat and Agent Platform" />
+    <title>LoreHelm Community Edition</title>
+    <link rel="icon" type="image/svg+xml" href="assets/lorehelm-app.svg">
+    <link
+      rel="apple-touch-icon"
+      sizes="512x512"
+      href="assets/lorehelm-app.png"
+    />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        background-color: #f5fafc;
+      }
+
+      #loading-container {
+        --loading-accent: var(--rate-accent, #3b82f6);
+        box-sizing: border-box;
+        display: grid;
+        place-items: center;
+        min-height: 100vh;
+        min-height: 100dvh;
+        padding: calc(1rem + env(safe-area-inset-top)) calc(1rem + env(safe-area-inset-right))
+          calc(1rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));
+        background:
+          radial-gradient(ellipse at 22% 12%, #e1ecff, transparent 60%),
+          radial-gradient(ellipse at 84% 87%, #dff2f3, transparent 58%), #f5fafc;
+        color: #24364b;
+        font:
+          1rem system-ui,
+          sans-serif;
+      }
+
+      #loading-container [lang='zh-Hans'] {
+        display: none;
+      }
+
+      html:lang(zh) #loading-container [lang='en'] {
+        display: none;
+      }
+
+      html:lang(zh) #loading-container [lang='zh-Hans'] {
+        display: inline;
+      }
+
+      .startup-card {
+        box-sizing: border-box;
+        display: grid;
+        justify-items: center;
+        width: min(100%, 22rem);
+        padding: clamp(1.5rem, 6vw, 2.5rem) 1.25rem;
+        border: 1px solid #fff;
+        border-radius: 1.5rem;
+        background: #ffffffd9;
+        box-shadow: 0 16px 48px #335d8514;
+        text-align: center;
+      }
+
+      .startup-mark {
+        width: 3.5rem;
+        height: 3.5rem;
+        border-radius: 1rem;
+        background: #fff url('assets/lorehelm-app.png') center / cover
+          no-repeat;
+        box-shadow:
+          0 0 0 1px #e6edf5,
+          0 5px 14px #335d8512;
+      }
+
+      .startup-card h1 {
+        margin: 0.875rem 0 0;
+        font-size: 1.625rem;
+        font-weight: 700;
+        line-height: 1.25;
+      }
+
+      .startup-card p {
+        margin: 0.375rem 0 0;
+        color: #4c6078;
+        font-size: 0.875rem;
+      }
+
+      .startup-progress {
+        overflow: hidden;
+        width: 8rem;
+        height: 0.25rem;
+        margin: 1.25rem 0 1.5rem;
+        border-radius: 999px;
+        background: #e5eef9;
+      }
+
+      .startup-progress::before {
+        display: block;
+        width: 42%;
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, #8cbaff, var(--loading-accent));
+        content: '';
+        animation: startup-progress 1.5s ease-in-out infinite;
+      }
+
+      @keyframes startup-progress {
+        from {
+          transform: translateX(-100%);
+        }
+        to {
+          transform: translateX(240%);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .startup-progress::before {
+          transform: translateX(70%);
+          animation: none;
+        }
+      }
+
+      .startup-retry {
+        min-height: 2.75rem;
+        padding: 0.5rem 1rem;
+        border: 1px solid #ccdbed;
+        border-radius: 0.75rem;
+        background: #f5f9ff;
+        color: #284565;
+        font:
+          600 0.875rem system-ui,
+          sans-serif;
+        cursor: pointer;
+      }
+
+      .startup-retry:hover,
+      .startup-retry:focus-visible {
+        background: #e9f1ff;
+        background: color-mix(in srgb, var(--loading-accent) 12%, white);
+      }
+
+      .startup-retry:focus-visible {
+        outline: 2px solid var(--loading-accent);
+        outline-offset: 3px;
+      }
+      html[data-lorehelm-appearance='ember'] body,
+      html[data-lorehelm-appearance='ember'] #loading-container {
+        background: #fff;
+      }
+      html[data-lorehelm-appearance='ember'] #loading-container {
+        --loading-accent: #a52435;
+        color: #292428;
+      }
+      html[data-lorehelm-appearance='ember'] .startup-progress::before {
+        background: linear-gradient(90deg, #dd9ca1, var(--loading-accent));
+      }
+    </style>
+    <script>
+      // Both appearance packs use light mode. Resolve the artwork before paint.
+      document.documentElement.classList.add('light');
+      try {
+        if (localStorage.getItem('lorehelmAppearance.v2') === 'qinglan') {
+          document.documentElement.dataset.lorehelmAppearance = 'qinglan';
+          document.querySelector('meta[name="theme-color"]').content = '#f7fafc';
+        }
+      } catch {
+        // Keep the default when storage is unavailable.
+      }
+    </script>
+    <script>
+      (function () {
+        var KEY = 'lc-asset-recovery-at';
+        function shouldRecover() {
+          try {
+            var last = Number(sessionStorage.getItem(KEY)) || 0;
+            if (Date.now() - last < 60000) {
+              return false;
+            }
+            sessionStorage.setItem(KEY, String(Date.now()));
+            return true;
+          } catch (e) {
+            return false;
+          }
+        }
+        /** Recovers from stale builds (e.g. an outdated service worker serving old
+         * hashed chunks after a deploy) by unregistering workers and reloading once.
+         * Returns true when a recovery reload was initiated. */
+        window.__lcRecoverStaleAssets = function () {
+          if (!shouldRecover()) {
+            return false;
+          }
+          var reload = function () {
+            window.location.reload();
+          };
+          if (navigator.serviceWorker) {
+            var scopeBase = new URL('./', document.baseURI || window.location.href).href;
+            navigator.serviceWorker
+              .getRegistrations()
+              .then(function (registrations) {
+                return Promise.all(
+                  registrations
+                    .filter(function (registration) {
+                      return registration.scope.indexOf(scopeBase) === 0;
+                    })
+                    .map(function (registration) {
+                      return registration.unregister();
+                    }),
+                );
+              })
+              .then(reload, reload);
+          } else {
+            reload();
+          }
+          return true;
+        };
+        if (navigator.serviceWorker) {
+          navigator.serviceWorker.addEventListener('message', function (event) {
+            if (!event.data || event.data.type !== 'LC_SW_PING') {
+              return;
+            }
+            var source = event.source || navigator.serviceWorker.controller;
+            if (source) {
+              source.postMessage({ type: 'LC_SW_PONG' });
+            }
+          });
+        }
+        window.addEventListener(
+          'error',
+          function (event) {
+            var el = event.target;
+            if (!el || !el.tagName) {
+              return;
+            }
+            var failedScript = el.tagName === 'SCRIPT' && el.src;
+            var failedPreload =
+              el.tagName === 'LINK' && /preload/.test(el.rel || '') && /\.js$/.test(el.href || '');
+            if (failedScript || failedPreload) {
+              window.__lcRecoverStaleAssets();
+            }
+          },
+          true,
+        );
+        window.addEventListener('unhandledrejection', function (event) {
+          var message = event.reason && event.reason.message;
+          if (
+            typeof message === 'string' &&
+            (message.indexOf('dynamically imported module') !== -1 ||
+              message.indexOf('Importing a module script failed') !== -1)
+          ) {
+            window.__lcRecoverStaleAssets();
+          }
+        });
+      })();
+    </script>
+    <script defer type="module" src="/src/main.jsx"></script>
+  </head>
+  <body>
+    <div id="root">
+      <div id="loading-container">
+        <div class="startup-card">
+          <div class="startup-mark" aria-hidden="true"></div>
+          <h1>LoreHelm</h1>
+          <p role="status">
+            <span lang="en">Loading…</span>
+            <span lang="zh-Hans">正在加载…</span>
+          </p>
+          <div class="startup-progress" aria-hidden="true"></div>
+          <button class="startup-retry" type="button" onclick="window.location.reload()">
+            <span lang="en">Reload page</span>
+            <span lang="zh-Hans">重新加载页面</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

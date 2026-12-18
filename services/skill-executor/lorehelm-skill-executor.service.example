@@ -1,0 +1,16 @@
+# Dedicated controller account's systemd --user unit; manually adapt paths.
+# Bundle dependencies first; this account does not need access to the chat repo.
+[Unit]
+Description=LoreHelm isolated Skill executor
+After=network.target
+[Service]
+Type=simple
+WorkingDirectory=/opt/lorehelm-sandbox
+EnvironmentFile=%h/.config/lorehelm-skill/executor.env
+ExecStart=/opt/lorehelm-sandbox/node /opt/lorehelm-sandbox/launcher.mjs
+Restart=on-failure
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+[Install]
+WantedBy=default.target

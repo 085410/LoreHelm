@@ -1,0 +1,7 @@
+services:
+  api:
+    image: lorehelm:dev
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: node

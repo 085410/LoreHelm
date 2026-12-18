@@ -1,0 +1,757 @@
+import { useRef } from 'react';
+import { readOntologySources } from '~/utils/ontology';
+import { getChatCapabilityScope } from '~/utils/chatCapabilities';
+import { getConversationModelCapabilities } from '~/utils/modelCapabilities';
+import { v4 } from 'uuid';
+import { cloneDeep } from 'lodash';
+import { useStore as useJotaiStore } from 'jotai';
+import { useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { useSetRecoilState, useRecoilValue, useRecoilCallback } from 'recoil';
+import {
+  Constants,
+  WORKFLOW_MAINTENANCE,
+  ConversationMode,
+  getConversationMode,
+  modelCapabilitySelection,
+  QueryKeys,
+  ContentTypes,
+  EModelEndpoint,
+  getEndpointField,
+  isAgentsEndpoint,
+  parseCompactConvo,
+  replaceSpecialVars,
+  readClientDeliveryError,
+  isAssistantsEndpoint,
+  getDefaultParamsEndpoint,
+} from '@lorehelm/data-provider';
+import type {
+  TMessage,
+  TSubmission,
+  TConversation,
+  TStartupConfig,
+  TEndpointOption,
+  TEndpointsConfig,
+  EndpointSchemaKey,
+  Agent,
+} from '@lorehelm/data-provider';
+import type { SetterOrUpdater } from 'recoil';
+import type { TAskFunction, ExtendedFile } from '~/common';
+import { logger, hasStreamStartFailed, createDualMessageContent } from '~/utils';
+import useFocusRegeneratedResponse from '~/hooks/Chat/useFocusRegeneratedResponse';
+import useSetFilesToDelete from '~/hooks/Files/useSetFilesToDelete';
+import useGetSender from '~/hooks/Conversations/useGetSender';
+import store, { useGetEphemeralAgent } from '~/store';
+import { startupConfigKey, useGetAgentByIdQuery, useWorkflowChatWaitQuery } from '~/data-provider';
+import useUserKey from '~/hooks/Input/useUserKey';
+import { useAuthContext } from '~/hooks';
+import { getAppendParentMessageId } from '~/utils/messages';
+import { mcpValuesAtomFamily } from '~/store/mcp';
+export { getAppendParentMessageId } from '~/utils/messages';
+
+const logChatRequest = (request: Record<string, unknown>) => {
+  logger.log('=====================================\nAsk function called with:');
+  logger.dir(request);
+  logger.log('=====================================');
+};
+
+export const hasPendingAssistantParent = (message: TMessage | null) =>
+  !!message?.messageId &&
+  message.isCreatedByUser !== true &&
+  message.messageId.endsWith('_') &&
+  message.createdAt == null &&
+  message.updatedAt == null &&
+  !hasStreamStartFailed(message);
+
+type RegenerateTargetResponseArgs = {
+  messages: TMessage[];
+  parentMessageId?: string | null;
+  targetResponseMessageId?: string | null;
+  latestMessage?: TMessage | null;
+};
+
+const isAssistantResponseForParent = (
+  message: TMessage | null | undefined,
+  parentMessageId?: string | null,
+): message is TMessage =>
+  !!message &&
+  !message.isCreatedByUser &&
+  !!parentMessageId &&
+  message.parentMessageId === parentMessageId;
+
+export function getPreliminaryRegenerateResponseMessageId(
+  responseMessageId?: string | null,
+): string | null {
+  if (typeof responseMessageId !== 'string' || responseMessageId.length === 0) {
+    return null;
+  }
+
+  return `${responseMessageId.replace(/_+$/, '')}_`;
+}
+
+export function getRegenerateTargetResponseMessage({
+  messages,
+  parentMessageId,
+  targetResponseMessageId,
+  latestMessage,
+}: RegenerateTargetResponseArgs): TMessage | null {
+  if (!parentMessageId) {
+    return null;
+  }
+
+  if (targetResponseMessageId) {
+    const targetResponse = messages.find(
+      (message) =>
+        message.messageId === targetResponseMessageId &&
+        isAssistantResponseForParent(message, parentMessageId),
+    );
+    if (targetResponse) {
+      return targetResponse;
+    }
+  }
+
+  if (isAssistantResponseForParent(latestMessage, parentMessageId)) {
+    return latestMessage;
+  }
+
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (isAssistantResponseForParent(message, parentMessageId)) {
+      return message;
+    }
+  }
+
+  return null;
+}
+
+export function getRegenerateSubmissionMessages({
+  messages,
+  targetResponseMessage,
+  initialResponseId,
+}: {
+  messages: TMessage[];
+  targetResponseMessage?: TMessage | null;
+  initialResponseId?: string | null;
+}): TMessage[] {
+  if (targetResponseMessage?.messageId) {
+    /**
+     * Remove the response being regenerated and its descendants only — NOT a
+     * flat `slice(0, targetIndex)`, which also drops unrelated sibling branches
+     * that merely sit later in the array. That collapse made the optimistic
+     * render briefly lose other branches mid-regenerate (visible flash, and the
+     * scroll jumping to the shrunken content). Keeping them holds the thread —
+     * and scroll — steady. This array is render-only; the server regenerates
+     * from `parentMessageId`, so removing by subtree never affects the payload.
+     */
+    const removed = new Set<string>([targetResponseMessage.messageId]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const message of messages) {
+        const parentMessageId = message.parentMessageId;
+        if (
+          parentMessageId != null &&
+          removed.has(parentMessageId) &&
+          !removed.has(message.messageId)
+        ) {
+          removed.add(message.messageId);
+          grew = true;
+        }
+      }
+    }
+    return messages.filter((message) => !removed.has(message.messageId));
+  }
+
+  return messages.filter((msg) => msg.messageId !== initialResponseId);
+}
+
+export default function useChatFunctions({
+  index = 0,
+  files,
+  setFiles,
+  getMessages,
+  setMessages,
+  isSubmitting,
+  latestMessage,
+  setSubmission,
+  conversation: immutableConversation,
+}: {
+  index?: number;
+  isSubmitting: boolean;
+  paramId?: string | undefined;
+  conversation: TConversation | null;
+  latestMessage: TMessage | null;
+  getMessages: () => TMessage[] | undefined;
+  setMessages: (messages: TMessage[]) => void;
+  files?: Map<string, ExtendedFile>;
+  setFiles?: SetterOrUpdater<Map<string, ExtendedFile>>;
+  setSubmission: SetterOrUpdater<TSubmission | null>;
+}) {
+  const navigate = useNavigate();
+  const getSender = useGetSender();
+  const { user } = useAuthContext();
+  const queryClient = useQueryClient();
+  const agentQuery = useGetAgentByIdQuery(immutableConversation?.agent_id);
+  const workflowAgent = agentQuery.data?.workflowRequired ? agentQuery.data : undefined;
+  const workflowChatWait = useWorkflowChatWaitQuery(
+    WORKFLOW_MAINTENANCE ? undefined : workflowAgent?.id,
+    immutableConversation?.conversationId,
+  );
+  const setFilesToDelete = useSetFilesToDelete();
+  const getEphemeralAgent = useGetEphemeralAgent();
+  const mcpStore = useJotaiStore();
+  const isTemporary = useRecoilValue(store.isTemporary);
+  const { getExpiry } = useUserKey(immutableConversation?.endpoint ?? '');
+  const setIsSubmitting = useSetRecoilState(store.isSubmittingFamily(index));
+  const setAbortScroll = useSetRecoilState(store.abortScrollFamily(index));
+  const setShowStopButton = useSetRecoilState(store.showStopButtonByIndex(index));
+  const focusRegeneratedResponse = useFocusRegeneratedResponse();
+  const submissionPendingRef = useRef(isSubmitting);
+  submissionPendingRef.current = isSubmitting;
+
+  /**
+   * Atomically read + reset the per-conversation queue of manually-invoked
+   * skills from the `$` popover. Reading and resetting in a single Recoil
+   * snapshot guarantees that if the user selects more skills between here and
+   * the next submission, their picks are never silently lost into a reset atom.
+   *
+   * The `hasValue` guard is defensive: this atom has a synchronous default of
+   * `[]` so `.contents` is always the resolved value in practice, but reading
+   * `.contents` on a loading/errored loadable yields a Promise/Error, which
+   * would make the `string[]` cast unsound.
+   */
+  const drainPendingManualSkills = useRecoilCallback(
+    ({ snapshot, reset }) =>
+      (convoId: string): string[] => {
+        const loadable = snapshot.getLoadable(store.pendingManualSkillsByConvoId(convoId));
+        const skills = loadable.state === 'hasValue' ? (loadable.contents as string[]) : [];
+        if (skills.length > 0) {
+          reset(store.pendingManualSkillsByConvoId(convoId));
+        }
+        return skills;
+      },
+    [],
+  );
+
+  /**
+   * Atomically read + reset the per-conversation queue of quoted excerpts the
+   * user added via the "Add to chat" selection popup. Mirrors
+   * `drainPendingManualSkills`: a single snapshot read + reset so excerpts
+   * added between here and submission are never lost into a reset atom.
+   */
+  const drainPendingQuotes = useRecoilCallback(
+    ({ snapshot, reset }) =>
+      (convoId: string): string[] => {
+        const loadable = snapshot.getLoadable(store.pendingQuotesByConvoId(convoId));
+        const quotes = loadable.state === 'hasValue' ? (loadable.contents as string[]) : [];
+        if (quotes.length > 0) {
+          reset(store.pendingQuotesByConvoId(convoId));
+        }
+        return quotes;
+      },
+    [],
+  );
+
+  const ask: TAskFunction = (
+    {
+      text,
+      overrideConvoId,
+      overrideUserMessageId,
+      parentMessageId = null,
+      conversationId = null,
+      messageId = null,
+    },
+    {
+      editedContent = null,
+      editedMessageId = null,
+      isRegenerate = false,
+      isContinued = false,
+      isEdited = false,
+      overrideMessages,
+      overrideFiles,
+      targetResponseMessageId,
+      overrideManualSkills,
+      overrideQuotes,
+      addedConvo,
+    } = {},
+  ) => {
+    if (WORKFLOW_MAINTENANCE && workflowAgent) return false;
+    text = text.trim();
+    const attachmentOnly =
+      getConversationMode(immutableConversation) === ConversationMode.ASSISTANT_CHAT &&
+      ((files?.size ?? 0) > 0 || (overrideFiles?.length ?? 0) > 0);
+    if (submissionPendingRef.current || isSubmitting || (text === '' && !attachmentOnly)) {
+      return false;
+    }
+
+    const conversation = cloneDeep(immutableConversation);
+
+    const endpoint = conversation?.endpoint;
+    if (endpoint === null) {
+      console.error('No endpoint available');
+      return;
+    }
+
+    conversationId = conversationId ?? conversation?.conversationId ?? null;
+    if (conversationId == 'search') {
+      console.error('cannot send any message under search view!');
+      return;
+    }
+
+    if (isContinued && !latestMessage) {
+      console.error('cannot continue AI message without latestMessage!');
+      return;
+    }
+
+    if (parentMessageId == null && hasPendingAssistantParent(latestMessage)) {
+      logger.warn(
+        '[useChatFunctions] Refusing to append to a preliminary assistant message',
+        latestMessage,
+      );
+      return false;
+    }
+
+    const selectedAgent = conversation?.agent_id
+      ? queryClient.getQueryData<Agent>([QueryKeys.agent, conversation.agent_id])
+      : undefined;
+    const selectedCapabilities = getConversationModelCapabilities(
+      conversation,
+      queryClient.getQueryData<TEndpointsConfig>([QueryKeys.endpoints]),
+      selectedAgent,
+    );
+    const storedEphemeralAgent = getEphemeralAgent(conversationId ?? Constants.NEW_CONVO);
+    const selectionKey =
+      conversationId && conversationId !== Constants.NEW_CONVO
+        ? conversationId
+        : getChatCapabilityScope(user) || Constants.NEW_CONVO;
+    const currentMCP =
+      getConversationMode(conversation) === ConversationMode.NORMAL_CHAT && !conversation?.spec
+        ? mcpStore.get(mcpValuesAtomFamily(selectionKey))
+        : storedEphemeralAgent?.mcp;
+    const ephemeralAgent = modelCapabilitySelection(selectedCapabilities, {
+      ...storedEphemeralAgent,
+      ...(currentMCP ? { mcp: [...currentMCP] } : {}),
+      ontologySourceIds:
+        getConversationMode(conversation) === ConversationMode.NORMAL_CHAT
+          ? readOntologySources(getChatCapabilityScope(user), conversationId ?? Constants.NEW_CONVO)
+          : [],
+    });
+    /**
+     * Manual skill selection resolution:
+     *  - Explicit `overrideManualSkills` wins (regenerate / save-and-submit
+     *    pass the original user message's persisted `manualSkills` so the
+     *    resubmitted turn primes the same skills — the pills are still
+     *    visible to the user, it would be strange to quietly drop them).
+     *  - Regenerate / continue / edit without an override → empty, and the
+     *    compose-time atom is deliberately NOT drained (those flows replay
+     *    a prior turn, not compose a new one).
+     *  - Fresh submit → drain the per-convo atom into the message.
+     */
+    let manualSkills = overrideManualSkills;
+    if (manualSkills == null) {
+      manualSkills =
+        isRegenerate || isContinued || isEdited
+          ? []
+          : drainPendingManualSkills(conversationId ?? Constants.NEW_CONVO);
+    }
+    /**
+     * Quoted-excerpt resolution mirrors manual skills, but is skipped entirely
+     * for Assistants endpoints: those bypass the `BaseClient` merge, so the
+     * quote UI is hidden there and a selection queued on another endpoint must
+     * not silently ride along on a fresh submit. The pending atom is left
+     * untouched so the queue survives if the user switches back.
+     *  - Explicit `overrideQuotes` wins (regenerate / resubmit replay the
+     *    original user message's persisted quotes so the same context is sent).
+     *  - Regenerate / continue / edit without an override → empty (those flows
+     *    replay a prior turn; the compose-time atom is left untouched).
+     *  - Fresh submit → drain the per-convo atom into the message.
+     */
+    const quotesSupported = !isAssistantsEndpoint(endpoint);
+    let quotes: string[] = [];
+    if (quotesSupported) {
+      if (overrideQuotes != null) {
+        quotes = overrideQuotes;
+      } else if (!isRegenerate && !isContinued && !isEdited) {
+        quotes = drainPendingQuotes(conversationId ?? Constants.NEW_CONVO);
+      }
+    }
+    const isEditOrContinue = isEdited || isContinued;
+
+    let currentMessages: TMessage[] = overrideMessages ?? getMessages() ?? [];
+
+    if (conversation?.promptPrefix) {
+      conversation.promptPrefix = replaceSpecialVars({
+        text: conversation.promptPrefix,
+        user,
+      });
+    }
+
+    // construct the query message
+    // this is not a real messageId, it is used as placeholder before real messageId returned
+    const intermediateId = overrideUserMessageId ?? v4();
+    if (parentMessageId == null) {
+      parentMessageId = getAppendParentMessageId({ latestMessage, currentMessages });
+    }
+
+    const waiting = workflowChatWait.data?.run;
+    const questionMessageId = waiting?.deliveryMessageId;
+    if (waiting && (isRegenerate || isEditOrContinue || !text || !questionMessageId ||
+      (parentMessageId !== questionMessageId && currentMessages.some((message) => message.messageId === questionMessageId)))) {
+      return false;
+    }
+    const workflowReply = waiting?.waiting && questionMessageId
+      ? { runId: waiting.runId, revision: waiting.waiting.revision, questionMessageId }
+      : undefined;
+
+    logChatRequest({
+      index,
+      conversation,
+      latestMessage,
+      conversationId,
+      intermediateId,
+      parentMessageId,
+      currentMessages,
+    });
+
+    if (conversationId == Constants.NEW_CONVO) {
+      parentMessageId = Constants.NO_PARENT;
+      currentMessages = [];
+      conversationId = null;
+      navigate('/c/new', { state: { focusChat: true } });
+    }
+
+    const targetParentMessageId = isRegenerate ? messageId : latestMessage?.parentMessageId;
+    /**
+     * If the user regenerated or resubmitted the message, the current parent is technically
+     * the latest user message, which is passed into `ask`; otherwise, we can rely on the
+     * latestMessage to find the parent.
+     */
+    const targetParentMessage = currentMessages.find(
+      (msg) => msg.messageId === targetParentMessageId,
+    );
+    const targetResponseMessage = isRegenerate
+      ? getRegenerateTargetResponseMessage({
+          messages: currentMessages,
+          parentMessageId: messageId,
+          targetResponseMessageId,
+          latestMessage,
+        })
+      : null;
+
+    let thread_id = targetParentMessage?.thread_id ?? latestMessage?.thread_id;
+    if (thread_id == null) {
+      thread_id = currentMessages.find((message) => message.thread_id)?.thread_id;
+    }
+
+    const endpointsConfig = queryClient.getQueryData<TEndpointsConfig>([QueryKeys.endpoints]);
+    const startupConfig = queryClient.getQueryData<TStartupConfig>(startupConfigKey(true));
+    const endpointType = getEndpointField(endpointsConfig, endpoint, 'type');
+    const iconURL = conversation?.iconURL;
+    const defaultParamsEndpoint = getDefaultParamsEndpoint(endpointsConfig, endpoint);
+
+    /** This becomes part of the `endpointOption` */
+    const convo = parseCompactConvo({
+      endpoint: endpoint as EndpointSchemaKey,
+      endpointType: endpointType as EndpointSchemaKey,
+      conversation: conversation ?? {},
+      defaultParamsEndpoint,
+    });
+
+    const { modelDisplayLabel } = endpointsConfig?.[endpoint ?? ''] ?? {};
+    const endpointOption = Object.assign(
+      {
+        endpoint,
+        endpointType,
+        overrideConvoId,
+        overrideUserMessageId,
+      },
+      convo,
+    ) as TEndpointOption;
+    if (endpoint !== EModelEndpoint.agents) {
+      endpointOption.key = getExpiry();
+      endpointOption.thread_id = thread_id;
+      endpointOption.modelDisplayLabel = modelDisplayLabel;
+    } else {
+      endpointOption.key = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    }
+    const responseSender = getSender({ model: conversation?.model, ...endpointOption });
+
+    const currentMsg: TMessage = {
+      text,
+      sender: 'User',
+      clientTimestamp: new Date().toLocaleString('sv').replace(' ', 'T'),
+      isCreatedByUser: true,
+      parentMessageId,
+      conversationId,
+      messageId: isContinued && messageId != null && messageId ? messageId : intermediateId,
+      thread_id,
+      error: false,
+      /**
+       * UI-only metadata. Survives reload because the backend persists the
+       * field on the message schema, and `SkillPills` reads straight
+       * off the message so there's no Recoil state to clean up. Runtime
+       * skill resolution reads the top-level `manualSkills` payload field.
+       */
+      manualSkills: manualSkills.length > 0 ? manualSkills : undefined,
+      /**
+       * Quoted excerpts the user referenced this turn. Persisted on the
+       * message (backend echoes it back on `req.body.quotes`) so `MessageQuotes`
+       * renders the references on the user bubble after reload. The backend
+       * also merges these into the model-facing user text at request time.
+       */
+      quotes: quotes.length > 0 ? quotes : undefined,
+    };
+
+    const submissionFiles = overrideFiles ?? targetParentMessage?.files;
+    const reuseFiles =
+      (isRegenerate || (overrideFiles != null && overrideFiles.length)) &&
+      submissionFiles &&
+      submissionFiles.length > 0;
+
+    if (setFiles && reuseFiles === true) {
+      currentMsg.files = [...submissionFiles];
+      setFiles(new Map());
+      setFilesToDelete({});
+    } else if (setFiles && files && files.size > 0) {
+      currentMsg.files = Array.from(files.values()).map((file) => ({
+        file_id: file.file_id,
+        filepath: file.filepath,
+        type: file.type ?? '', // Ensure type is not undefined
+        height: file.height,
+        width: file.width,
+      }));
+      setFiles(new Map());
+      setFilesToDelete({});
+    }
+
+    const preliminaryResponseMessageId = isRegenerate
+      ? getPreliminaryRegenerateResponseMessageId(
+          targetResponseMessage?.messageId ?? targetResponseMessageId,
+        )
+      : null;
+    const responseMessageId =
+      editedMessageId ??
+      (preliminaryResponseMessageId &&
+      currentMessages.some((message) => message.messageId === preliminaryResponseMessageId)
+        ? `${v4()}_`
+        : preliminaryResponseMessageId);
+    const initialResponseId =
+      responseMessageId ?? `${isRegenerate ? messageId : intermediateId}`.replace(/_+$/, '') + '_';
+
+    const initialResponse: TMessage = {
+      sender: responseSender,
+      text: '',
+      endpoint: endpoint ?? '',
+      parentMessageId: isRegenerate ? messageId : intermediateId,
+      messageId: initialResponseId,
+      thread_id,
+      conversationId,
+      unfinished: false,
+      isCreatedByUser: false,
+      model: convo?.model,
+      error: false,
+      iconURL,
+      /**
+       * Seed the assistant placeholder with the turn's manually-invoked
+       * skill names so `ContentParts` can render interim `SkillCall` cards
+       * from the very first render — no round-trip through the `created`
+       * SSE event required. Rides along with every subsequent spread
+       * (`useStepHandler` response construction, `updateContent` result
+       * spreads) and drops out naturally at `finalHandler` when the
+       * server-backed `responseMessage` replacement takes over.
+       */
+      manualSkills: manualSkills.length > 0 ? manualSkills : undefined,
+    };
+
+    if (isAssistantsEndpoint(endpoint)) {
+      initialResponse.model = conversation?.assistant_id ?? '';
+      initialResponse.text = '';
+      initialResponse.content = [
+        {
+          type: ContentTypes.TEXT,
+          [ContentTypes.TEXT]: {
+            value: '',
+          },
+        },
+      ];
+    } else if (endpoint != null) {
+      initialResponse.model = isAgentsEndpoint(endpoint)
+        ? (conversation?.agent_id ?? '')
+        : (conversation?.model ?? '');
+      initialResponse.text = '';
+
+      if (editedContent && latestMessage?.content) {
+        initialResponse.content = cloneDeep(latestMessage.content);
+        const { index, type, ...part } = editedContent;
+        if (initialResponse.content && index >= 0 && index < initialResponse.content.length) {
+          const contentPart = initialResponse.content[index];
+          if (type === ContentTypes.THINK && contentPart.type === ContentTypes.THINK) {
+            contentPart[ContentTypes.THINK] = part[ContentTypes.THINK];
+          } else if (type === ContentTypes.TEXT && contentPart.type === ContentTypes.TEXT) {
+            contentPart[ContentTypes.TEXT] = part[ContentTypes.TEXT];
+          }
+        }
+      } else if (addedConvo && conversation) {
+        // Pre-populate placeholders for smooth UI - these will be overridden/extended
+        // as SSE events arrive with actual content, preserving the agent-based agentId
+        initialResponse.content = createDualMessageContent(
+          conversation,
+          addedConvo,
+          endpointsConfig,
+          startupConfig?.modelSpecs?.list,
+        );
+      } else {
+        initialResponse.content = [];
+      }
+    }
+
+    if (isContinued) {
+      currentMessages = currentMessages.filter((msg) => msg.messageId !== responseMessageId);
+    }
+
+    const submissionMessages = isRegenerate
+      ? getRegenerateSubmissionMessages({
+          messages: currentMessages,
+          targetResponseMessage,
+          initialResponseId: initialResponse.messageId,
+        })
+      : currentMessages;
+    const regenerateMessages = isRegenerate ? [...currentMessages] : undefined;
+
+    logger.log('message_state', initialResponse);
+    const submission: TSubmission = {
+      workflowReply,
+      conversation: {
+        ...conversation,
+        conversationId,
+      },
+      endpointOption,
+      userMessage: {
+        ...currentMsg,
+        responseMessageId,
+        overrideParentMessageId: isRegenerate ? messageId : null,
+      },
+      messages: submissionMessages,
+      regenerateMessages,
+      isEdited: isEditOrContinue,
+      isContinued,
+      isRegenerate,
+      initialResponse,
+      isTemporary,
+      ephemeralAgent,
+      editedContent,
+      addedConvo,
+      manualSkills: manualSkills.length > 0 ? manualSkills : undefined,
+    };
+
+    submissionPendingRef.current = true;
+    setIsSubmitting(true);
+    setShowStopButton(!isAssistantsEndpoint(endpoint));
+    setAbortScroll(false);
+    if (isRegenerate) {
+      setMessages([...currentMessages, initialResponse]);
+      const retryingFailure =
+        targetResponseMessage?.error === true ||
+        readClientDeliveryError(targetResponseMessage?.metadata?.resultDeliveryError) != null;
+      focusRegeneratedResponse(
+        initialResponse.parentMessageId,
+        retryingFailure
+          ? undefined
+          : {
+              targetMessageId: targetResponseMessage?.messageId,
+              messages: currentMessages,
+            },
+      );
+    } else {
+      setMessages([...submissionMessages, currentMsg, initialResponse]);
+    }
+    logger.debug('message_branch', {
+      source: 'optimistic',
+      conversationId,
+      clientRequestId: currentMsg.messageId,
+      parentMessageId: initialResponse.parentMessageId,
+      assistantMessageId: initialResponse.messageId,
+      replayUserMessageId: isRegenerate ? messageId : undefined,
+      isRegenerate,
+      branchSiblingCount:
+        currentMessages.filter(
+          (message) => message.parentMessageId === initialResponse.parentMessageId,
+        ).length + 1,
+    });
+
+    setSubmission(submission);
+    logger.dir('message_stream', submission, { depth: null });
+  };
+
+  const regenerate = (
+    message: Partial<Pick<TMessage, 'messageId' | 'parentMessageId' | 'isCreatedByUser'>>,
+    options?: { addedConvo?: TConversation | null },
+  ) => {
+    const messages = getMessages();
+    const parentMessageId =
+      message.isCreatedByUser === true ? message.messageId : message.parentMessageId;
+    const targetResponseMessageId =
+      message.isCreatedByUser === true ? undefined : message.messageId;
+    const parentMessage = messages?.find((element) => element.messageId == parentMessageId);
+
+    if (parentMessage && parentMessage.isCreatedByUser) {
+      const targetResponse = getRegenerateTargetResponseMessage({
+        messages: messages ?? [],
+        parentMessageId,
+        targetResponseMessageId,
+        latestMessage,
+      });
+      if (
+        hasStreamStartFailed(targetResponse) &&
+        targetResponse?.metadata?.streamStartParentMessageId !== parentMessage.messageId
+      ) {
+        ask(
+          {
+            text: parentMessage.text,
+            conversationId: parentMessage.conversationId,
+            parentMessageId: parentMessage.parentMessageId,
+          },
+          {
+            overrideFiles: parentMessage.files,
+            overrideManualSkills: parentMessage.manualSkills,
+            overrideQuotes: parentMessage.quotes,
+            addedConvo: options?.addedConvo ?? undefined,
+            overrideMessages: getRegenerateSubmissionMessages({
+              messages: messages ?? [],
+              targetResponseMessage: parentMessage,
+            }),
+          },
+        );
+        return;
+      }
+      ask(
+        { ...parentMessage },
+        {
+          isRegenerate: true,
+          addedConvo: options?.addedConvo ?? undefined,
+          targetResponseMessageId,
+          /** Carry the original user message's manual skill picks forward
+           *  so the regenerated response is primed with the same skills.
+           *  The compose-time atom was drained on the first submit; without
+           *  this the model sees an unprimed turn even though the pills
+           *  still show on the user bubble. */
+          overrideManualSkills: parentMessage.manualSkills,
+          /** Carry the original user message's quoted excerpts forward so the
+           *  regenerated response is sent the same referenced context. */
+          overrideQuotes: parentMessage.quotes,
+        },
+      );
+    } else {
+      console.error(
+        'Failed to regenerate the message: parentMessage not found or not created by user.',
+      );
+    }
+  };
+
+  return {
+    ask,
+    regenerate,
+    workflowAgent,
+    workflowChatWait,
+  };
+}

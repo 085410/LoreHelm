@@ -1,0 +1,589 @@
+import axios from 'axios';
+import crypto from 'crypto';
+import { logger } from '@lorehelm/data-schemas';
+import {
+  Time,
+  CacheKeys,
+  KnownEndpoints,
+  EModelEndpoint,
+  defaultModels,
+} from '@lorehelm/data-provider';
+import type { IUser } from '@lorehelm/data-schemas';
+import type { AxiosRequestConfig } from 'axios';
+import {
+  processModelData,
+  extractBaseURL,
+  isUserProvided,
+  resolveHeaders,
+  deriveBaseURL,
+  logAxiosError,
+  inputSchema,
+  applyAxiosProxyConfig,
+} from '~/utils';
+import { getModelCacheTokenConfigKey, isScopedTokenConfigKey } from '~/endpoints/keys';
+import { createSSRFSafeAgents, validateEndpointURL } from '~/auth';
+import { standardCache, tokenConfigCache } from '~/cache';
+import { modelContextDeclarations } from '~/modelServices/declarations';
+import { modelCatalogMetadata } from '~/modelServices/metadata';
+import type { TModelMetadataMap } from '@lorehelm/data-provider';
+import type { ModelCatalogFormat } from '~/modelServices/metadata';
+
+type SSRFSafeAgents = ReturnType<typeof createSSRFSafeAgents>;
+
+export interface FetchModelsParams {
+  onMetadata?: (metadata: TModelMetadataMap) => void;
+  /** User ID for API requests */
+  user?: string;
+  /** API key for authentication */
+  apiKey: string;
+  /** Base URL for the API */
+  baseURL?: string;
+  /** Whether the base URL came from a user-stored credential */
+  baseURLIsUserProvided?: boolean;
+  /** Admin-approved internal host:port exemptions for user-provided base URLs */
+  allowedAddresses?: string[] | null;
+  /** Endpoint name (defaults to 'openAI') */
+  name?: string;
+  /** Whether directEndpoint was configured */
+  direct?: boolean;
+  /** Whether to fetch from Azure */
+  azure?: boolean;
+  /** Whether to send user ID as query parameter */
+  userIdQuery?: boolean;
+  /** Whether to create token configuration from API response */
+  createTokenConfig?: boolean;
+  /** Cache key for token configuration (uses name if omitted) */
+  tokenKey?: string;
+  /** Optional headers for the request */
+  headers?: Record<string, string> | null;
+  /** Optional user object for header resolution */
+  userObject?: Partial<IUser>;
+  /** Skip MODEL_QUERIES cache (e.g., for user-provided keys) */
+  skipCache?: boolean;
+  /** Re-throw catalog errors instead of returning an empty list */
+  throwOnError?: boolean;
+  /** Provider-specific model-list path, relative to baseURL. */
+  modelsPath?: string;
+  /** Response envelope used by the provider's model-list API. */
+  catalogFormat?: ModelCatalogFormat;
+}
+
+function applyUserProvidedBaseURLProtection(
+  options: AxiosRequestConfig,
+  ssrfAgents?: SSRFSafeAgents,
+): AxiosRequestConfig {
+  if (!ssrfAgents) {
+    return options;
+  }
+
+  options.maxRedirects = 0;
+
+  options.proxy = false;
+  options.httpAgent = ssrfAgents.httpAgent;
+  options.httpsAgent = ssrfAgents.httpsAgent;
+
+  return options;
+}
+
+/**
+ * Fetches Ollama models from the specified base API path.
+ * @param baseURL - The Ollama server URL
+ * @param options - Optional configuration
+ * @returns Promise resolving to array of model names
+ */
+async function fetchOllamaModels(
+  baseURL: string,
+  options: {
+    headers?: Record<string, string> | null;
+    ssrfAgents?: SSRFSafeAgents;
+    user?: Partial<IUser>;
+  } = {},
+): Promise<string[]> {
+  if (!baseURL) {
+    return [];
+  }
+
+  const ollamaEndpoint = deriveBaseURL(baseURL);
+
+  const resolvedHeaders = resolveHeaders({
+    headers: options.headers ?? undefined,
+    user: options.user,
+  });
+
+  const requestOptions: AxiosRequestConfig & {
+    headers: Record<string, string>;
+    timeout: number;
+  } = {
+    headers: resolvedHeaders,
+    timeout: 5000,
+  };
+  applyUserProvidedBaseURLProtection(requestOptions, options.ssrfAgents);
+
+  const response = await axios.get<{ models: Array<{ name: string }> }>(
+    `${ollamaEndpoint}/api/tags`,
+    requestOptions,
+  );
+
+  return response.data.models.map((tag) => tag.name);
+}
+
+async function backfillTokenConfigFromModelCache(
+  cacheKey: string,
+  tokenKey: string,
+): Promise<boolean> {
+  const cachedTokenConfig = await tokenConfigCache().get(getModelCacheTokenConfigKey(cacheKey));
+  if (cachedTokenConfig == null) {
+    return false;
+  }
+
+  await tokenConfigCache().set(tokenKey, cachedTokenConfig);
+  return true;
+}
+
+/**
+ * Splits a string by commas and trims each resulting value.
+ * @param input - The input string to split.
+ * @returns An array of trimmed values.
+ */
+export function splitAndTrim(input: string | null | undefined): string[] {
+  if (!input || typeof input !== 'string') {
+    return [];
+  }
+  return input
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Fetches models from the specified base API path or Azure, based on the provided configuration.
+ *
+ * @param params - The parameters for fetching the models.
+ * @returns A promise that resolves to an array of model identifiers.
+ */
+export async function fetchModels({
+  user,
+  apiKey,
+  baseURL: _baseURL,
+  baseURLIsUserProvided = false,
+  allowedAddresses,
+  name = EModelEndpoint.openAI,
+  direct = false,
+  azure = false,
+  userIdQuery = false,
+  createTokenConfig = true,
+  tokenKey,
+  headers,
+  userObject,
+  skipCache = false,
+  throwOnError = false,
+  modelsPath = '/models',
+  catalogFormat = 'openai',
+  onMetadata,
+}: FetchModelsParams): Promise<string[]> {
+  let models: string[] = [];
+  const baseURL = direct ? extractBaseURL(_baseURL ?? '') : _baseURL;
+
+  if (!baseURL && !azure) {
+    return models;
+  }
+
+  if (!apiKey) {
+    return models;
+  }
+
+  const ssrfAgents = baseURLIsUserProvided ? createSSRFSafeAgents(allowedAddresses) : undefined;
+  if (baseURLIsUserProvided && baseURL) {
+    await validateEndpointURL(baseURL, name, allowedAddresses);
+  }
+
+  // The MODEL_QUERIES cache is keyed by baseURL+apiKey only. That's safe
+  // when the response is identical for every caller, but fails when callers
+  // forward header templates that resolve to a user-bound value (e.g.
+  // `Authorization: Bearer {{LOREHELM_OPENID_ID_TOKEN}}`): one user's
+  // filtered list could otherwise be served to the next request that
+  // shares the same baseURL+apiKey. Skip the cache whenever both `headers`
+  // and `userObject` are supplied, since that's the signal the caller is
+  // resolving headers against a specific user's identity.
+  const hasUserScopedHeaders = !!headers && Object.keys(headers).length > 0 && !!userObject;
+  const shouldCache = !skipCache && !onMetadata && !(userIdQuery && user) && !hasUserScopedHeaders;
+  const cacheKey = shouldCache
+    ? modelsCacheKey(baseURL ?? '', apiKey, `${catalogFormat}:${modelsPath}`)
+    : '';
+  const modelsCache = shouldCache ? standardCache(CacheKeys.MODEL_QUERIES) : null;
+  if (modelsCache && cacheKey) {
+    const cachedModels = await modelsCache.get(cacheKey);
+    if (cachedModels) {
+      if (createTokenConfig && tokenKey) {
+        const tokenConfigBackfilled = await backfillTokenConfigFromModelCache(cacheKey, tokenKey);
+        if (!tokenConfigBackfilled && isScopedTokenConfigKey(tokenKey)) {
+          models = cachedModels as string[];
+        } else {
+          return cachedModels as string[];
+        }
+      } else {
+        return cachedModels as string[];
+      }
+    }
+  }
+
+  if (name && name.toLowerCase().startsWith(KnownEndpoints.ollama)) {
+    let ollamaModels: string[] | null = null;
+    try {
+      ollamaModels = await fetchOllamaModels(baseURL ?? '', {
+        headers,
+        ssrfAgents,
+        user: userObject,
+      });
+    } catch (ollamaError) {
+      logAxiosError({
+        message:
+          'Failed to fetch models from Ollama API. Attempting to fetch via OpenAI-compatible endpoint.',
+        error: ollamaError as Error,
+      });
+    }
+    if (ollamaModels !== null) {
+      if (modelsCache && cacheKey && ollamaModels.length > 0) {
+        await modelsCache.set(cacheKey, ollamaModels, Time.TWO_MINUTES);
+      }
+      return ollamaModels;
+    }
+  }
+
+  try {
+    // Resolve template variables (e.g. {{LOREHELM_OPENID_ID_TOKEN}}) in the
+    // configured headers, mirroring fetchOllamaModels above. Without this,
+    // placeholder strings are forwarded literally on the model-fetch path.
+    const resolvedHeaders = resolveHeaders({
+      headers: headers ?? undefined,
+      user: userObject,
+    });
+
+    const options: AxiosRequestConfig & {
+      headers: Record<string, string>;
+      timeout: number;
+    } = {
+      headers: {
+        ...resolvedHeaders,
+      },
+      timeout: 5000,
+      maxContentLength: 8 * 1024 * 1024,
+    };
+
+    if (name === EModelEndpoint.anthropic) {
+      // Keep configured custom headers (e.g. gateway metadata) while the
+      // provider-managed auth/version headers stay authoritative.
+      options.headers = {
+        ...resolvedHeaders,
+        'x-api-key': apiKey,
+        'anthropic-version': process.env.ANTHROPIC_VERSION || '2023-06-01',
+      };
+    } else {
+      // Only fall back to the apiKey-based Bearer when the configured
+      // headers did not already supply an Authorization. This lets
+      // auth-aware proxies (e.g. LiteLLM with JWT auth) receive the user's
+      // token on /v1/models so they can return a per-user filtered list.
+      const hasAuthHeader = Object.keys(options.headers).some(
+        (k) => k.toLowerCase() === 'authorization',
+      );
+      if (!hasAuthHeader) {
+        options.headers.Authorization = `Bearer ${apiKey}`;
+      }
+    }
+
+    if (process.env.OPENAI_ORGANIZATION && baseURL?.includes('openai')) {
+      options.headers['OpenAI-Organization'] = process.env.OPENAI_ORGANIZATION;
+    }
+
+    let modelListSuffix = '';
+    if (!azure) {
+      modelListSuffix = modelsPath.startsWith('/') ? modelsPath : `/${modelsPath}`;
+    }
+    const url = new URL(`${(baseURL ?? '').replace(/\/+$/, '')}${modelListSuffix}`);
+    if (user && userIdQuery) {
+      url.searchParams.append('user', user);
+    }
+    applyAxiosProxyConfig(options, url);
+    applyUserProvidedBaseURLProtection(options, ssrfAgents);
+    const res = await axios.get(url.toString(), options);
+
+    const input = res.data;
+    const catalogMetadata = modelCatalogMetadata(input, undefined, catalogFormat);
+    onMetadata?.(catalogMetadata);
+
+    const validationResult = inputSchema.safeParse(input);
+    if (createTokenConfig) {
+      const priced = validationResult.success ? processModelData(input) : {};
+      const declared = modelContextDeclarations(input, catalogFormat);
+      const endpointTokenConfig = { ...priced };
+      for (const [id, limits] of Object.entries(declared))
+        endpointTokenConfig[id] = {
+          ...priced[id],
+          ...Object.fromEntries(Object.entries(limits).filter(([, value]) => value != null)),
+        };
+      const cache = tokenConfigCache();
+      await cache.set(tokenKey ?? name, endpointTokenConfig);
+      if (modelsCache && cacheKey)
+        await cache.set(getModelCacheTokenConfigKey(cacheKey), endpointTokenConfig);
+    }
+    models = Object.keys(catalogMetadata);
+  } catch (error) {
+    const logMessage = `Failed to fetch models from ${azure ? 'Azure ' : ''}${name} API`;
+    logAxiosError({ message: logMessage, error: error as Error });
+    if (throwOnError) {
+      throw error;
+    }
+  }
+
+  if (modelsCache && cacheKey && models.length > 0) {
+    await modelsCache.set(cacheKey, models, Time.TWO_MINUTES);
+  }
+
+  return models;
+}
+
+function modelsCacheKey(baseURL: string, apiKey: string, catalog: string): string {
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify([baseURL, apiKey, catalog]))
+    .digest('hex')
+    .slice(0, 32);
+}
+
+/** Options for fetching OpenAI models */
+export interface GetOpenAIModelsOptions {
+  /** User ID for API requests */
+  user?: string;
+  /** Whether to fetch from Azure */
+  azure?: boolean;
+  /** Whether to fetch models for the Assistants endpoint */
+  assistants?: boolean;
+  /** OpenAI API key (if not using environment variable) */
+  openAIApiKey?: string;
+  /** Skip MODEL_QUERIES cache (e.g., for user-provided keys) */
+  skipCache?: boolean;
+  /** Configured custom headers forwarded to the (gateway-fronted) provider */
+  headers?: Record<string, string> | null;
+  /** User object for resolving header placeholders */
+  userObject?: Partial<IUser>;
+  /** Return only models confirmed by configured credentials/discovery. */
+  requireAvailable?: boolean;
+}
+
+function resolveOpenAIApiKey(opts: GetOpenAIModelsOptions): string | undefined {
+  return opts.openAIApiKey || process.env.OPENAI_API_KEY;
+}
+
+/**
+ * Fetches models from OpenAI or Azure based on the provided options.
+ * @param opts - Options for fetching models
+ * @param _models - Fallback models array
+ * @returns Promise resolving to array of model IDs
+ */
+export async function fetchOpenAIModels(
+  opts: GetOpenAIModelsOptions,
+  _models: string[] = [],
+): Promise<string[]> {
+  let models = _models.slice() ?? [];
+  const apiKey = resolveOpenAIApiKey(opts);
+  const openaiBaseURL = 'https://api.openai.com/v1';
+  let baseURL = openaiBaseURL;
+  let reverseProxyUrl = process.env.OPENAI_REVERSE_PROXY;
+
+  if (opts.assistants && process.env.ASSISTANTS_BASE_URL) {
+    reverseProxyUrl = process.env.ASSISTANTS_BASE_URL;
+  } else if (opts.azure) {
+    return models;
+  }
+
+  if (reverseProxyUrl) {
+    baseURL = extractBaseURL(reverseProxyUrl) ?? openaiBaseURL;
+  }
+
+  if (baseURL || opts.azure) {
+    models = await fetchModels({
+      apiKey: apiKey ?? '',
+      baseURL,
+      azure: opts.azure,
+      user: opts.user,
+      name: EModelEndpoint.openAI,
+      skipCache: opts.skipCache,
+      headers: opts.headers,
+      userObject: opts.userObject,
+    });
+  }
+
+  if (models.length === 0) {
+    return _models;
+  }
+
+  if (baseURL === openaiBaseURL) {
+    const regex = /(text-davinci-003|gpt-|o\d+|chat-latest)/;
+    const excludeRegex = /audio|realtime/;
+    models = models.filter((model) => regex.test(model) && !excludeRegex.test(model));
+    const instructModels = models.filter((model) => model.includes('instruct'));
+    const otherModels = models.filter((model) => !model.includes('instruct'));
+    models = otherModels.concat(instructModels);
+  }
+
+  return models;
+}
+
+/**
+ * Loads the default models for OpenAI or Azure.
+ * @param opts - Options for getting models
+ * @returns Promise resolving to array of model IDs
+ */
+export async function getOpenAIModels(opts: GetOpenAIModelsOptions = {}): Promise<string[]> {
+  let models = defaultModels[EModelEndpoint.openAI];
+
+  if (opts.assistants) {
+    models = defaultModels[EModelEndpoint.assistants];
+  } else if (opts.azure) {
+    models = defaultModels[EModelEndpoint.azureAssistants];
+  }
+
+  let key: string;
+  if (opts.assistants) {
+    key = 'ASSISTANTS_MODELS';
+  } else if (opts.azure) {
+    key = 'AZURE_OPENAI_MODELS';
+  } else {
+    key = 'OPENAI_MODELS';
+  }
+
+  if (process.env[key]) {
+    const configuredKey = resolveOpenAIApiKey(opts);
+    return !opts.requireAvailable || (configuredKey && !isUserProvided(configuredKey))
+      ? splitAndTrim(process.env[key])
+      : [];
+  }
+
+  if (isUserProvided(resolveOpenAIApiKey(opts))) {
+    return opts.requireAvailable ? [] : models;
+  }
+
+  if (opts.requireAvailable && !resolveOpenAIApiKey(opts)) {
+    return [];
+  }
+  return await fetchOpenAIModels(opts, opts.requireAvailable ? [] : models);
+}
+
+/**
+ * Fetches models from the Anthropic API.
+ * @param opts - Options for fetching models
+ * @param _models - Fallback models array
+ * @returns Promise resolving to array of model IDs
+ */
+export async function fetchAnthropicModels(
+  opts: {
+    user?: string;
+    skipCache?: boolean;
+    headers?: Record<string, string> | null;
+    userObject?: Partial<IUser>;
+    anthropicApiKey?: string;
+  } = {},
+  _models: string[] = [],
+): Promise<string[]> {
+  let models = _models.slice() ?? [];
+  const apiKey = opts.anthropicApiKey ?? process.env.ANTHROPIC_API_KEY;
+  const anthropicBaseURL = 'https://api.anthropic.com/v1';
+  let baseURL = anthropicBaseURL;
+  const reverseProxyUrl = process.env.ANTHROPIC_REVERSE_PROXY;
+
+  if (reverseProxyUrl) {
+    baseURL = extractBaseURL(reverseProxyUrl) ?? anthropicBaseURL;
+  }
+
+  if (!apiKey) {
+    return models;
+  }
+
+  if (baseURL) {
+    models = await fetchModels({
+      apiKey,
+      baseURL,
+      user: opts.user,
+      name: EModelEndpoint.anthropic,
+      tokenKey: EModelEndpoint.anthropic,
+      skipCache: opts.skipCache,
+      headers: opts.headers,
+      userObject: opts.userObject,
+    });
+  }
+
+  if (models.length === 0) {
+    return _models;
+  }
+
+  return models;
+}
+
+/**
+ * Gets Anthropic models from environment or API.
+ * @param opts - Options for fetching models
+ * @returns Promise resolving to array of model IDs
+ */
+export async function getAnthropicModels(
+  opts: {
+    user?: string;
+    vertexModels?: string[];
+    headers?: Record<string, string> | null;
+    userObject?: Partial<IUser>;
+    anthropicApiKey?: string;
+    requireAvailable?: boolean;
+  } = {},
+): Promise<string[]> {
+  const models = defaultModels[EModelEndpoint.anthropic];
+
+  // Vertex AI models from YAML config take priority
+  if (opts.vertexModels && opts.vertexModels.length > 0) {
+    return opts.vertexModels;
+  }
+
+  if (process.env.ANTHROPIC_MODELS) {
+    const configuredKey = opts.anthropicApiKey ?? process.env.ANTHROPIC_API_KEY;
+    return !opts.requireAvailable || (configuredKey && !isUserProvided(configuredKey))
+      ? splitAndTrim(process.env.ANTHROPIC_MODELS)
+      : [];
+  }
+
+  const effectiveKey = opts.anthropicApiKey ?? process.env.ANTHROPIC_API_KEY;
+  if (isUserProvided(effectiveKey)) {
+    return opts.requireAvailable ? [] : models;
+  }
+  if (opts.requireAvailable && !effectiveKey) {
+    return [];
+  }
+
+  try {
+    return await fetchAnthropicModels(opts, opts.requireAvailable ? [] : models);
+  } catch (error) {
+    logger.error('Error fetching Anthropic models:', error);
+    return opts.requireAvailable ? [] : models;
+  }
+}
+
+/**
+ * Gets Google models from environment or defaults.
+ * @returns Array of model IDs
+ */
+export function getGoogleModels(): string[] {
+  let models = defaultModels[EModelEndpoint.google];
+  if (process.env.GOOGLE_MODELS) {
+    models = splitAndTrim(process.env.GOOGLE_MODELS);
+  }
+  return models;
+}
+
+/**
+ * Gets Bedrock models from environment or defaults.
+ * @returns Array of model IDs
+ */
+export function getBedrockModels(): string[] {
+  let models = defaultModels[EModelEndpoint.bedrock];
+  if (process.env.BEDROCK_AWS_MODELS) {
+    models = splitAndTrim(process.env.BEDROCK_AWS_MODELS);
+  }
+  return models;
+}

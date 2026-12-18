@@ -1,0 +1,31 @@
+{
+  "$schema": "https://v2-9-17.turborepo.dev/schema.json",
+  "globalDependencies": ["package-lock.json"],
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "src/**",
+        "scripts/**",
+        "tsdown.config.mjs",
+        "tsconfig.json",
+        "tsconfig.build.json",
+        "vite.config.ts",
+        "index.html",
+        "postcss.config.*",
+        "tailwind.config.*",
+        "package.json"
+      ],
+      "outputs": ["dist/**"]
+    },
+    "@lorehelm/data-schemas#build": {
+      "dependsOn": ["^build", "@lorehelm/data-provider#build"]
+    },
+    "@lorehelm/api#build": {
+      "dependsOn": ["^build", "@lorehelm/data-provider#build", "@lorehelm/data-schemas#build"]
+    },
+    "@lorehelm/client#build": {
+      "dependsOn": ["^build", "@lorehelm/data-provider#build"]
+    }
+  }
+}

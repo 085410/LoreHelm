@@ -1,0 +1,57 @@
+.ontology-permissions {
+  container-type: inline-size;
+}
+
+.ontology-permissions-grid {
+  display: grid;
+  gap: 14px;
+  align-items: start;
+}
+
+@container (min-width: 48rem) {
+  .ontology-permissions-grid {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  }
+}
+
+.ontology-permissions-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--rate-accent) 10%, var(--surface-primary));
+  color: var(--rate-accent);
+}
+
+.ontology-permissions-role {
+  padding: 12px;
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  background: var(--surface-secondary);
+}
+
+.ontology-permissions-role[data-enabled='true'] {
+  border-color: color-mix(in srgb, var(--rate-accent) 22%, var(--border-light));
+  background: color-mix(in srgb, var(--rate-accent) 7%, var(--surface-primary));
+}
+
+.ontology-permissions-role label {
+  cursor: pointer;
+}
+
+.ontology-permissions-people .group:has(> input[role='combobox']):focus-within {
+  border-color: var(--border-light);
+  background: color-mix(in srgb, var(--rate-accent) 7%, var(--surface-primary));
+}
+
+.ontology-permissions-people [role='listbox'] {
+  min-width: 0;
+}
+
+.ontology-permissions-options [data-highlighted],
+.ontology-permissions-options [data-state='checked'],
+.ontology-permissions-people [role='option']:is(:hover, [data-active-item]) {
+  background: color-mix(in srgb, var(--rate-accent) 12%, var(--surface-primary));
+}

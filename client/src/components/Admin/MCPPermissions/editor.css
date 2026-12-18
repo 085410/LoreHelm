@@ -1,0 +1,16 @@
+.mcp-permission-workspace {
+  display: grid;
+  align-items: start;
+  gap: 1.25rem;
+}
+
+.mcp-permission-label-picker {
+  container: mcp-permission-label-picker / inline-size;
+}
+
+@container mcp-permission-label-picker (min-width: 46rem) {
+  .mcp-permission-label-grid:has(> section + section) {
+    grid-template-columns: minmax(14rem, 22rem) minmax(0, 1fr);
+    gap: 1.25rem;
+  }
+}

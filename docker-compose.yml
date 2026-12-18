@@ -1,0 +1,197 @@
+services:
+  api:
+    container_name: lorehelm-api
+    ports:
+      - ${LOREHELM_BIND_IP:-127.0.0.1}:${PORT:-4580}:${PORT:-4580}
+    depends_on:
+      - mongodb
+      - rag_api
+    image: lorehelm:dev
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: node
+    restart: always
+    user: "${UID:-1000}:${GID:-1000}"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:' + process.env.PORT + '/readyz').then(res => process.exit(res.ok ? 0 : 1)).catch(() => process.exit(1))
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+    environment:
+      - HOST=${HOST:-0.0.0.0}
+      - PORT=${PORT:-4580}
+      - DOMAIN_CLIENT=${DOMAIN_CLIENT:-http://localhost:${PORT:-4580}}
+      - DOMAIN_SERVER=${DOMAIN_SERVER:-http://localhost:${PORT:-4580}}
+      - MONGO_URI=mongodb://mongodb:27017/LoreHelm
+      - MEILI_HOST=http://meilisearch:7700
+      - RAG_PORT=8000
+      - RAG_API_URL=http://rag_api:8000
+      - PROXY=${PROXY:-}
+      - HTTP_PROXY=${HTTP_PROXY:-}
+      - HTTPS_PROXY=${HTTPS_PROXY:-}
+      - NO_PROXY=${NO_PROXY:-localhost,127.0.0.1,::1},${no_proxy:-},mongodb,chat-mongodb,meilisearch,chat-meilisearch,rag_api,vectordb
+      - http_proxy=${http_proxy:-}
+      - https_proxy=${https_proxy:-}
+      - no_proxy=${no_proxy:-localhost,127.0.0.1,::1},${NO_PROXY:-},mongodb,chat-mongodb,meilisearch,chat-meilisearch,rag_api,vectordb
+    volumes:
+      - type: bind
+        source: ./.env
+        target: /app/.env
+      - ./images:/app/client/public/images
+      - ./uploads:/app/uploads
+      - ./logs:/app/logs
+      - ./skill:/app/skill
+  admin-panel:
+    profiles:
+      - legacy-admin
+    container_name: lorehelm-admin-panel
+    image: registry.librechat.ai/clickhouse/librechat-admin-panel:latest
+    ports:
+      - ${ADMIN_PANEL_PORT:-4001}:3000
+    depends_on:
+      - api
+    restart: always
+    environment:
+      - PORT=3000
+      - SESSION_SECRET=${ADMIN_PANEL_SESSION_SECRET}
+      - API_SERVER_URL=http://api:${PORT:-4580}
+      - VITE_API_BASE_URL=${DOMAIN_CLIENT:-http://localhost:4580}
+      - SESSION_COOKIE_SECURE=${ADMIN_PANEL_SESSION_COOKIE_SECURE:-false}
+  mongodb:
+    container_name: lorehelm-mongodb
+    image: mongo:8.0.20
+    restart: always
+    volumes:
+      - mongodb_data:/data/db
+      - mongodb_config:/data/configdb
+    command: mongod --noauth
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - db.adminCommand({ping:1}).ok
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  meilisearch:
+    container_name: lorehelm-meilisearch
+    image: getmeili/meilisearch:v1.35.1
+    restart: always
+    environment:
+      - MEILI_HOST=http://meilisearch:7700
+      - MEILI_NO_ANALYTICS=true
+      - MEILI_MASTER_KEY=${MEILI_MASTER_KEY}
+    volumes:
+      - meili_data:/meili_data
+  vectordb:
+    container_name: lorehelm-vectordb
+    image: pgvector/pgvector:0.8.0-pg15-trixie
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    restart: always
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  rag_api:
+    container_name: lorehelm-rag-api
+    image: lorehelm-rag-api:dev
+    build:
+      context: ./services/rag-api
+      dockerfile: Dockerfile.lite
+      network: host
+      args:
+        HTTP_PROXY: ${HTTP_PROXY:-}
+        HTTPS_PROXY: ${HTTPS_PROXY:-}
+        http_proxy: ${http_proxy:-}
+        https_proxy: ${https_proxy:-}
+        NO_PROXY: ${NO_PROXY:-}
+        no_proxy: ${no_proxy:-}
+        ALL_PROXY: ${ALL_PROXY:-}
+        all_proxy: ${all_proxy:-}
+    expose:
+      - "8000"
+    environment:
+      - DB_HOST=vectordb
+      - RAG_PORT=8000
+      - LOREHELM_INTERNAL_API_BASE_URL=http://api:4580
+      - HF_HOME=/app/.cache/huggingface
+      - DOCLING_ARTIFACTS_PATH=/app/.cache/huggingface/docling-artifacts
+      - HF_HUB_OFFLINE=1
+      - TRANSFORMERS_OFFLINE=1
+      - HTTP_PROXY=
+      - HTTPS_PROXY=
+      - ALL_PROXY=
+      - http_proxy=
+      - https_proxy=
+      - all_proxy=
+      - POSTGRES_DB=${POSTGRES_DB}
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+    volumes:
+      - rag_model_cache:/app/.cache/huggingface
+    restart: always
+    depends_on:
+      vectordb:
+        condition: service_healthy
+    env_file:
+      - .env
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request;
+          urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+  rag_docling_prepare:
+    image: lorehelm-rag-api:dev
+    profiles:
+      - maintenance
+    network_mode: host
+    entrypoint:
+      - python
+      - -m
+      - scripts.prepare_docling_models
+    environment:
+      - HF_HOME=/app/.cache/huggingface
+      - DOCLING_ARTIFACTS_PATH=/app/.cache/huggingface/docling-artifacts
+      - HTTP_PROXY=${HTTP_PROXY:-}
+      - HTTPS_PROXY=${HTTPS_PROXY:-}
+      - ALL_PROXY=${ALL_PROXY:-}
+      - NO_PROXY=${NO_PROXY:-}
+      - http_proxy=${http_proxy:-}
+      - https_proxy=${https_proxy:-}
+      - all_proxy=${all_proxy:-}
+      - no_proxy=${no_proxy:-}
+    volumes:
+      - rag_model_cache:/app/.cache/huggingface
+      - ./services/rag-api/app/docling_models.py:/app/app/docling_models.py:ro
+      - ./services/rag-api/scripts:/app/scripts:ro
+    restart: no
+volumes:
+  mongodb_data:
+  mongodb_config:
+  meili_data:
+  pgdata:
+  rag_model_cache:
+name: lorehelm

@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "useDefineForClassFields": true,
+    "lib": ["DOM", "DOM.Iterable", "ESNext"],
+    "allowJs": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "strict": true,
+    "forceConsistentCasingInFileNames": false,
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noImplicitAny": false,
+    "noEmit": true,
+    "jsx": "preserve",
+    "paths": {
+      "~/*": ["./src/*"],
+      "*": ["./*", "../../node_modules/*"],
+      "@lorehelm/data-provider/*": ["../packages/data-provider/*"]
+    },
+    "types": ["node", "vite/client"]
+  },
+  "exclude": ["node_modules", "vite.config.ts"],
+  "include": [
+    "src/**/*",
+    "env.d.ts",
+    "../packages/client/src/hooks/useDelayedRender.tsx",
+    "../packages/client/src/components/InfoHoverCard.tsx"
+  ]
+}

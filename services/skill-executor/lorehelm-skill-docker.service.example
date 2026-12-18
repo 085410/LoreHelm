@@ -1,0 +1,29 @@
+# Root system unit for the dedicated engine; adapt only the audited paths.
+# Install network.py as /opt/lorehelm-sandbox/network-guard.py, root:root 0644.
+[Unit]
+Description=LoreHelm isolated Sandbox Docker
+After=network.target
+
+[Service]
+Type=notify
+Environment=PATH=/opt/lorehelm-sandbox/bin:/opt/lorehelm-sandbox/gvisor:/usr/sbin:/usr/bin:/sbin:/bin
+RuntimeDirectory=lorehelm-skill
+RuntimeDirectoryMode=0750
+Group=lorehelm-sandbox
+PrivateNetwork=yes
+NetworkNamespacePath=
+# Keep the validated engine mount layout; task mount isolation is enforced by gVisor.
+PrivateMounts=no
+ExecStartPre=/usr/bin/python3 /opt/lorehelm-sandbox/network-guard.py
+ExecStart=/opt/lorehelm-sandbox/bin/dockerd --config-file=/etc/lorehelm-skill/daemon.json
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=120
+TimeoutStopSec=90
+Delegate=yes
+KillMode=mixed
+UMask=0077
+Slice=lorehelm-skill.slice
+
+[Install]
+WantedBy=multi-user.target

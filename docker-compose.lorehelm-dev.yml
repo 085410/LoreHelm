@@ -1,0 +1,24 @@
+services:
+  api:
+    profiles:
+      - docker-app
+  admin-panel:
+    profiles:
+      - docker-app
+  mongodb:
+    ports:
+      - 127.0.0.1:27128:27017
+  meilisearch:
+    ports:
+      - 127.0.0.1:7791:7700
+  rag_api:
+    ports:
+      - 127.0.0.1:8011:8000
+    environment:
+      - LOREHELM_INTERNAL_API_BASE_URL=http://host.docker.internal:4580
+      - PYTHONDONTWRITEBYTECODE=1
+    extra_hosts:
+      - host.docker.internal:${LOREHELM_HOST_GATEWAY:-host-gateway}
+    volumes:
+      - ./services/rag-api/app:/app/app:ro
+      - ./services/rag-api/main.py:/app/main.py:ro

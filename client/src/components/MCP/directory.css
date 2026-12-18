@@ -1,0 +1,40 @@
+.mcp-directory .mcp-directory-category:hover,
+.mcp-directory .mcp-directory-category[aria-pressed='true'],
+.mcp-directory button:focus-visible {
+  background: color-mix(in srgb, var(--rate-accent) 10%, transparent);
+  color: var(--rate-accent);
+}
+.mcp-directory .mcp-directory-category[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--rate-accent) 25%, transparent);
+}
+.mcp-directory button:focus-visible {
+  outline: 1px solid var(--rate-accent);
+  outline-offset: 2px;
+}
+.mcp-directory input:focus,
+.mcp-directory [role='combobox']:focus {
+  outline: none;
+  box-shadow: none;
+  background: color-mix(in srgb, var(--rate-accent) 4%, var(--surface-primary));
+}
+.mcp-directory input:focus-visible,
+.mcp-directory [role='combobox']:focus-visible {
+  border-color: var(--rate-accent);
+}
+.mcp-directory.mcp-directory-drawer {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: auto;
+  width: min(560px, 100vw);
+  max-width: none;
+  height: 100dvh;
+  max-height: 100dvh;
+  transform: none;
+  border-radius: 16px 0 0 16px;
+}
+.mcp-directory-select .rate-select-option:hover,
+.mcp-directory-select .rate-select-option[data-highlighted] {
+  background: color-mix(in srgb, var(--rate-accent) 10%, transparent);
+  color: var(--rate-accent);
+}

@@ -1,0 +1,1 @@
+export const MAX_MCP_TOOL_RESPONSE_BYTES = 16 * 1024 * 1024;

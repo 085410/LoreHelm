@@ -1,0 +1,84 @@
+.automation-hero:has(.rate-classic-stage) {
+  background-image: url('/assets/automations/ribbon-wallpaper.webp');
+  background-repeat: no-repeat;
+  background-position: left center;
+  background-size: 190% 152%;
+}
+
+html[data-lorehelm-appearance='qinglan'] .automation-hero .rate-wallpaper-frame {
+  position: absolute;
+  top: -26%;
+  right: 0;
+  width: auto;
+  height: 152%;
+  aspect-ratio: 3 / 1;
+  animation: none;
+  mask-image: linear-gradient(90deg, transparent, #000 46%);
+}
+
+html[data-lorehelm-appearance='qinglan'] .automation-hero .rate-wallpaper-copy-light {
+  background: radial-gradient(
+    ellipse 54% 74% at 6% 43%,
+    rgb(211 235 250 / 82%) 12%,
+    rgb(211 235 250 / 38%) 64%,
+    transparent 100%
+  );
+}
+
+html[data-lorehelm-appearance='qinglan'] .automation-hero .rate-panorama-copy p {
+  margin-bottom: 0;
+  color: #304e67;
+}
+
+@container (max-width: 650px) {
+  .automation-hero:has(.rate-classic-stage) {
+    background-size: 190% 108%;
+  }
+
+  html[data-lorehelm-appearance='qinglan'] .automation-hero .rate-wallpaper-frame {
+    top: 26%;
+    right: -28px;
+    height: 92%;
+    mask-image:
+      linear-gradient(90deg, transparent, #000 46%), linear-gradient(180deg, transparent, #000 22%);
+    mask-composite: intersect;
+  }
+
+  html[data-lorehelm-appearance='qinglan'] .automation-hero .rate-panorama-copy {
+    align-self: flex-start;
+    width: min(490px, 100%);
+    padding-top: 20px;
+  }
+
+  html[data-lorehelm-appearance='qinglan'] .automation-hero .rate-panorama-copy h2 {
+    font-size: 18px;
+    text-wrap: balance;
+  }
+
+  html[data-lorehelm-appearance='qinglan'] .automation-hero .rate-panorama-copy p {
+    max-width: 315px;
+    text-wrap: pretty;
+  }
+
+  html[data-lorehelm-appearance='qinglan'] .automation-hero .rate-wallpaper-copy-light {
+    background: linear-gradient(170deg, #c7e5f8 12%, rgb(199 229 248 / 84%) 31%, transparent 65%);
+  }
+}
+
+@container (max-width: 360px) {
+  html[data-lorehelm-appearance='qinglan'] .automation-hero .rate-wallpaper-frame {
+    top: 36%;
+    right: -44px;
+    height: 76%;
+  }
+
+  html[data-lorehelm-appearance='qinglan'] .automation-hero .rate-wallpaper-copy-light {
+    background: linear-gradient(
+      180deg,
+      #c7e5f8 12%,
+      rgb(199 229 248 / 68%) 50%,
+      rgb(199 229 248 / 38%) 67%,
+      transparent 84%
+    );
+  }
+}

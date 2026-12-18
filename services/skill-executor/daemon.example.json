@@ -1,0 +1,26 @@
+{
+  "hosts": ["unix:///run/lorehelm-skill/docker.sock"],
+  "group": "lorehelm-sandbox",
+  "data-root": "/var/lib/lorehelm-skill-docker",
+  "exec-root": "/run/lorehelm-skill/exec",
+  "pidfile": "/run/lorehelm-skill/dockerd.pid",
+  "userns-remap": "lorehelm-skill-remap",
+  "exec-opts": ["native.cgroupdriver=systemd"],
+  "cgroup-parent": "lorehelm-skill.slice",
+  "features": {"containerd-snapshotter": false},
+  "storage-driver": "overlay2",
+  "bridge": "none",
+  "iptables": false,
+  "ip6tables": false,
+  "ip-forward": false,
+  "ip-masq": false,
+  "default-runtime": "runsc",
+  "runtimes": {
+    "runsc": {
+      "path": "/opt/lorehelm-sandbox/gvisor/runsc",
+      "runtimeArgs": ["--platform=systrap"]
+    }
+  },
+  "log-driver": "local",
+  "log-opts": {"max-size": "10m", "max-file": "2"}
+}

@@ -1,0 +1,391 @@
+.remote-wiki-graph {
+  --wiki-graph-summary: #2563eb;
+  --wiki-graph-entity: #27a17a;
+  --wiki-graph-concept: #e78422;
+  --wiki-graph-synthesis: #0d9cce;
+  --wiki-graph-comparison: #db6262;
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  color: var(--text-primary);
+  background-color: var(--surface-primary);
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--rate-accent) 6%, transparent) 0.8px,
+    transparent 0.8px
+  );
+  background-size: 22px 22px;
+}
+
+.wiki-graph-type-summary {
+  --wiki-node-color: var(--wiki-graph-summary);
+}
+.wiki-graph-type-entity {
+  --wiki-node-color: var(--wiki-graph-entity);
+}
+.wiki-graph-type-concept {
+  --wiki-node-color: var(--wiki-graph-concept);
+}
+.wiki-graph-type-synthesis {
+  --wiki-node-color: var(--wiki-graph-synthesis);
+}
+.wiki-graph-type-comparison {
+  --wiki-node-color: var(--wiki-graph-comparison);
+}
+
+.remote-wiki-graph-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.remote-wiki-graph-canvas.is-dragging,
+.remote-wiki-graph-canvas.is-dragging .wiki-graph-node {
+  cursor: grabbing;
+}
+.remote-wiki-graph-canvas:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--rate-accent) 55%, transparent);
+  outline-offset: -3px;
+}
+.wiki-graph-cluster {
+  fill: color-mix(in srgb, var(--rate-accent) 2%, var(--surface-secondary));
+  fill-opacity: 0.45;
+  stroke: none;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.wiki-graph-link {
+  stroke: color-mix(in srgb, var(--text-secondary) 24%, transparent);
+  stroke-width: 0.85;
+  transition: opacity 130ms;
+}
+.wiki-graph-link.is-highlighted {
+  stroke: var(--wiki-node-color, var(--rate-accent));
+  stroke-width: 1.5;
+}
+.wiki-graph-arrow {
+  fill: color-mix(in srgb, var(--text-secondary) 40%, transparent);
+}
+.wiki-graph-arrow-focus {
+  fill: var(--rate-accent);
+}
+.wiki-graph-node {
+  cursor: grab;
+  outline: none;
+  transition: opacity 130ms;
+}
+.wiki-graph-node-dot {
+  fill: var(--wiki-node-color, var(--rate-accent));
+  stroke: var(--surface-primary);
+  stroke-width: 2;
+  transition:
+    r 200ms ease-out,
+    stroke-width 200ms ease-out;
+}
+.wiki-graph-node[data-focused] .wiki-graph-node-dot {
+  stroke-width: 2.5;
+}
+.wiki-graph-node-halo {
+  pointer-events: none;
+  fill: color-mix(in srgb, var(--rate-accent) 11%, transparent);
+  stroke: var(--rate-accent);
+  stroke-width: 1.6;
+}
+.wiki-graph-node:focus-visible .wiki-graph-node-dot {
+  stroke: var(--rate-accent);
+  stroke-width: 3;
+}
+.wiki-graph-node-label {
+  fill: var(--text-secondary);
+  stroke: var(--surface-primary);
+  font-weight: 400;
+  pointer-events: visiblePainted;
+}
+.wiki-graph-node-label.is-prominent {
+  font-weight: 500;
+}
+
+.wiki-graph-legend-toggle,
+.wiki-graph-search,
+.wiki-graph-legend,
+.wiki-graph-zoom,
+.wiki-graph-count {
+  border: 1px solid var(--border-light);
+  background: color-mix(in srgb, var(--surface-primary) 95%, transparent);
+  box-shadow: 0 4px 20px color-mix(in srgb, var(--text-primary) 5%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+.wiki-graph-search {
+  position: absolute;
+  top: 22px;
+  left: 22px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(330px, calc(100% - 100px));
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  color: var(--text-secondary);
+}
+.wiki-graph-search:focus-within {
+  border-color: color-mix(in srgb, var(--rate-accent) 42%, var(--border-light));
+  background: color-mix(in srgb, var(--rate-accent) 3%, var(--surface-primary));
+}
+.wiki-graph-search input {
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  outline: none;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  color: var(--text-primary);
+  box-shadow: none;
+}
+.wiki-graph-search input:focus {
+  outline: none;
+  box-shadow: none;
+}
+.wiki-graph-search input::placeholder {
+  color: var(--text-secondary);
+}
+.wiki-graph-results {
+  position: absolute;
+  top: 50px;
+  left: 0;
+  z-index: 4;
+  width: 100%;
+  padding: 5px;
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
+  background: var(--surface-primary);
+  box-shadow: 0 8px 25px color-mix(in srgb, var(--text-primary) 8%, transparent);
+}
+.wiki-graph-results button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 10px;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+.wiki-graph-results button > span:nth-child(2) {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wiki-graph-results button:hover,
+.wiki-graph-results button:focus-visible {
+  background: color-mix(in srgb, var(--rate-accent) 8%, var(--surface-primary));
+  outline: none;
+}
+.wiki-graph-results p {
+  padding: 10px;
+  font-size: 12px;
+}
+.wiki-graph-legend-toggle {
+  position: absolute;
+  top: 22px;
+  right: 22px;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--text-secondary);
+}
+.wiki-graph-legend-toggle:is(:hover, :focus-visible, [aria-expanded='true']) {
+  color: var(--rate-accent);
+  background: color-mix(in srgb, var(--rate-accent) 8%, var(--surface-primary));
+}
+.wiki-graph-legend {
+  position: absolute;
+  top: 68px;
+  right: 22px;
+  z-index: 2;
+  width: 168px;
+  padding: 10px;
+  border-radius: 14px;
+}
+.wiki-graph-category {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 33px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  text-align: left;
+  color: var(--text-secondary);
+}
+.wiki-graph-category:hover,
+.wiki-graph-category:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, var(--rate-accent) 7%, var(--surface-primary));
+  color: var(--text-primary);
+}
+.wiki-graph-category.is-disabled {
+  opacity: 0.4;
+}
+.wiki-graph-key {
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--wiki-node-color, var(--rate-accent));
+}
+.wiki-graph-legend-divider {
+  height: 1px;
+  margin: 7px 0;
+  background: var(--border-light);
+}
+.wiki-graph-legend .wiki-graph-action {
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  min-height: 32px;
+  gap: 8px;
+  padding: 6px 8px;
+  font-size: 11px;
+  white-space: normal;
+  text-align: left;
+  font-weight: 400;
+  color: var(--text-secondary);
+  box-shadow: none;
+}
+
+.wiki-graph-legend .wiki-graph-action[aria-pressed='true'] {
+  color: var(--rate-accent);
+  background: color-mix(in srgb, var(--rate-accent) 6%, var(--surface-primary));
+}
+.wiki-graph-footer {
+  position: absolute;
+  bottom: 20px;
+  left: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  pointer-events: none;
+}
+.wiki-graph-count {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.wiki-graph-count svg {
+  color: var(--rate-accent);
+}
+.wiki-graph-count-dot {
+  opacity: 0.5;
+}
+.wiki-graph-help {
+  color: var(--text-secondary);
+  font-size: 10px;
+}
+.wiki-graph-zoom {
+  position: absolute;
+  bottom: 20px;
+  right: 22px;
+  display: flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 10px;
+}
+.wiki-graph-zoom > button {
+  width: 31px;
+  height: 31px;
+}
+.wiki-graph-zoom > span {
+  width: 40px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.wiki-graph-no-results {
+  position: absolute;
+  inset: 90px 0 70px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 13px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  pointer-events: none;
+}
+.wiki-graph-no-results button {
+  pointer-events: auto;
+}
+
+@media (max-width: 700px) {
+  .remote-wiki-graph {
+    border-radius: 12px;
+    min-height: 0;
+  }
+  .wiki-graph-search {
+    top: 12px;
+    left: 12px;
+    width: calc(100% - 74px);
+  }
+  .wiki-graph-legend-toggle {
+    top: 12px;
+    right: 12px;
+    height: 44px;
+    width: 44px;
+  }
+  .wiki-graph-legend {
+    top: 64px;
+    right: 12px;
+    width: 130px;
+    padding: 6px;
+  }
+  .wiki-graph-category {
+    min-height: 28px;
+    padding: 5px 6px;
+    font-size: 11px;
+  }
+  .wiki-graph-legend .wiki-graph-action {
+    padding: 5px 6px;
+    font-size: 10px;
+  }
+  .wiki-graph-footer {
+    left: 12px;
+    bottom: 14px;
+  }
+  .wiki-graph-help {
+    display: none;
+  }
+  .wiki-graph-zoom {
+    right: 12px;
+    bottom: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wiki-graph-node-dot,
+  .wiki-graph-link,
+  .wiki-graph-node {
+    transition: none;
+  }
+}

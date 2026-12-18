@@ -1,0 +1,10 @@
+services:
+  api:
+    networks:
+      default:
+      lore-mcp:
+
+networks:
+  lore-mcp:
+    name: ${LORE_MCP_NETWORK:-lore-mcp}
+    external: true

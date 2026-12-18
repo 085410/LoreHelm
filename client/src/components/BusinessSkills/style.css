@@ -1,0 +1,16 @@
+.rateweave-domain-hero {
+  margin-bottom: 20px;
+}
+
+.rateweave-domain-back {
+  height: 28px;
+  gap: 5px;
+  padding: 0 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+.rateweave-domain-back:is(:hover, :focus-visible) {
+  color: var(--rate-accent);
+  background: color-mix(in srgb, var(--rate-accent) 10%, transparent);
+}

@@ -1,0 +1,15 @@
+{
+  "assets": [
+    {
+      "path": "logo.png",
+      "source": "client/public/assets/lorehelm-app.png",
+      "sha256": "3730089f0d42851e47705e436647b5d427bb4bf95cb557014093f59ed29ad422"
+    },
+    {
+      "path": "banner.png",
+      "source": "client/public/assets/brand/agent-studio-sci-fi.png",
+      "sha256": "0d1c74af7faa982f401d0d49affe19c909f5c3c1b80c525f5eb1a355bcdbe119"
+    }
+  ],
+  "usage": "Existing LoreHelm brand assets, copied without pixel modification for offline report embedding"
+}

@@ -1,0 +1,15 @@
+import { Navigate } from 'react-router-dom';
+import DashboardRoute from './Layouts/Dashboard';
+
+const dashboardRoutes = {
+  path: 'd/*',
+  element: <DashboardRoute />,
+  children: [
+    {
+      path: '*',
+      element: <Navigate to="/c/new" replace={true} />,
+    },
+  ],
+};
+
+export default dashboardRoutes;

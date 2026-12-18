@@ -1,0 +1,41 @@
+# syntax=docker/dockerfile:1
+FROM python:3.12-slim AS lite
+
+WORKDIR /app
+
+# Install pandoc and netcat
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+    pandoc \
+    netcat-openbsd \
+    libgl1 \
+    libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.lite.txt requirements.lite.linux-amd64.lock ./
+COPY scripts/fetch_locked_artifacts.py scripts/
+ARG TARGETARCH
+RUN --mount=type=cache,id=lorehelm-rag-pip-${TARGETARCH},target=/root/.cache/pip,sharing=locked \
+    --mount=type=cache,id=lorehelm-rag-wheelhouse-${TARGETARCH},target=/wheelhouse,sharing=locked \
+    set -eu; \
+    if [ "$TARGETARCH" = amd64 ]; then \
+        python scripts/fetch_locked_artifacts.py requirements.lite.linux-amd64.lock /wheelhouse; \
+        python -m pip --isolated --disable-pip-version-check install \
+            --no-index --find-links /wheelhouse --require-hashes -r requirements.lite.linux-amd64.lock; \
+    else \
+        python -m pip --isolated --disable-pip-version-check --timeout 60 --retries 3 install \
+            --index-url https://pypi.org/simple -r requirements.lite.txt; \
+    fi; \
+    python -m pip check
+ENV NLTK_DATA=/app/nltk_data
+ENV HF_HOME=/app/.cache/huggingface
+
+# Download standard NLTK data, to prevent unstructured from downloading packages at runtime
+RUN NLTK_ALLOW_PROXIED_URLOPEN=1 python -c "import nltk, sys; packages = ('punkt_tab', 'averaged_perceptron_tagger', 'averaged_perceptron_tagger_eng'); sys.exit(0 if all(nltk.download(package, download_dir='/app/nltk_data') for package in packages) else 1)"
+
+# Disable Unstructured analytics
+ENV SCARF_NO_ANALYTICS=true
+
+COPY . .
+
+CMD ["python", "main.py"]

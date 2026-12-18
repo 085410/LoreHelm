@@ -1,0 +1,146 @@
+{
+  "bailian": {
+    "output": {
+      "models": [
+        {
+          "model": "qwen3.8-max",
+          "capabilities": ["Reasoning", "VU", "TG"],
+          "features": [
+            "cache",
+            "function-calling",
+            "model-experience",
+            "prefix-completion",
+            "structured-outputs",
+            "web-search",
+            "batch"
+          ],
+          "inference_metadata": {
+            "response_modality": ["Text"],
+            "request_modality": ["Image", "Text", "Video"]
+          },
+          "model_info": {
+            "context_window": 1000000,
+            "max_input_tokens": 991808,
+            "max_output_tokens": 131072,
+            "max_reasoning_tokens": 262144,
+            "reasoning_max_input_tokens": 983616,
+            "reasoning_max_output_tokens": 131072
+          }
+        },
+        {
+          "model": "qwen3.5-plus",
+          "capabilities": ["TG", "Reasoning", "VU"],
+          "features": [
+            "model-experience",
+            "function-calling",
+            "structured-outputs",
+            "web-search",
+            "prefix-completion",
+            "cache",
+            "batch"
+          ],
+          "inference_metadata": {
+            "response_modality": ["Text"],
+            "request_modality": ["Text", "Image", "Video"]
+          },
+          "model_info": {
+            "context_window": 1000000,
+            "max_input_tokens": 991808,
+            "max_output_tokens": 65536,
+            "max_reasoning_tokens": 81920,
+            "reasoning_max_input_tokens": 983616,
+            "reasoning_max_output_tokens": 65536
+          }
+        },
+        {
+          "model": "qwen-mt-flash",
+          "capabilities": ["TG"],
+          "features": ["model-experience"],
+          "inference_metadata": {
+            "response_modality": ["Text"],
+            "request_modality": ["Text"]
+          },
+          "model_info": {
+            "context_window": 16384,
+            "max_input_tokens": 8192,
+            "max_output_tokens": 8192,
+            "max_reasoning_tokens": null,
+            "reasoning_max_input_tokens": null,
+            "reasoning_max_output_tokens": null
+          }
+        },
+        {
+          "model": "ZHIPU/GLM-5",
+          "capabilities": ["TG", "Reasoning"],
+          "features": ["function-calling", "cache", "structured-outputs", "prefix-completion"],
+          "inference_metadata": {
+            "response_modality": ["Text"],
+            "request_modality": ["Text"]
+          },
+          "model_info": {
+            "context_window": 204800,
+            "max_input_tokens": 204800,
+            "max_output_tokens": 131072,
+            "max_reasoning_tokens": 131072,
+            "reasoning_max_input_tokens": 204800,
+            "reasoning_max_output_tokens": 131072
+          }
+        },
+        {
+          "model": "MiniMax-M2.5",
+          "capabilities": ["Reasoning", "TG"],
+          "features": ["model-experience", "function-calling", "cache"],
+          "inference_metadata": {
+            "response_modality": ["Text"],
+            "request_modality": ["Text"]
+          },
+          "model_info": {
+            "context_window": 204800,
+            "max_input_tokens": 196608,
+            "max_output_tokens": 32768,
+            "max_reasoning_tokens": null,
+            "reasoning_max_input_tokens": null,
+            "reasoning_max_output_tokens": null
+          }
+        }
+      ],
+      "total": 5
+    }
+  },
+  "deepseek": {
+    "data": [
+      {
+        "id": "deepseek-flash",
+        "effort": {
+          "supported_levels": ["low", "high", "max"],
+          "default_level": "high"
+        },
+        "input_modalities": ["text", "image"]
+      },
+      {
+        "id": "deepseek-v4-pro",
+        "effort": {
+          "supported_levels": ["low", "high", "max"],
+          "default_level": "high"
+        },
+        "input_modalities": ["text"]
+      }
+    ]
+  },
+  "zhipu": {
+    "data": [
+      {
+        "id": "glm-4.5",
+        "object": "model",
+        "created": 1,
+        "owned_by": "zhipu"
+      },
+      {
+        "id": "glm-5.3-flash",
+        "object": "model",
+        "created": 1,
+        "owned_by": "zhipu"
+      }
+    ]
+  }
+}

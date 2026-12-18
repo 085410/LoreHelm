@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="LoreHelm dark icon"><title>LoreHelm dark icon</title><path d="M18 33 Q64 -7 110 33" fill="none" stroke="#A5B4FC" stroke-width="8" stroke-linecap="round"/>
+    <circle cx="18" cy="33" r="9" fill="#A5B4FC"/><circle cx="64" cy="14" r="10" fill="#A5B4FC"/><circle cx="110" cy="33" r="9" fill="#A5B4FC"/>
+    <path d="M25 49 Q25 43 30 40 L44 32 Q49 29 49 36 V55 Q61 51 77 54 V36 Q77 29 82 32 L97 40 Q103 43 103 49 V65 Q62 57 17 80 L25 68 Z" fill="#FFFFFF"/>
+    <path d="M25 85 Q66 64 103 73 V113 Q103 120 97 116 L82 107 Q77 104 77 97 V83 Q62 84 49 91 V100 Q49 106 43 110 L31 117 Q25 120 25 113 Z" fill="#FFFFFF"/></svg>

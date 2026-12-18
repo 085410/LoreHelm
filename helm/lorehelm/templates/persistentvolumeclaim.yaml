@@ -1,0 +1,16 @@
+{{- if .Values.lorehelm.imageVolume.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "lorehelm.fullname" $ }}-images
+spec:
+  accessModes:
+    - {{ .Values.lorehelm.imageVolume.accessModes }}
+{{- if .Values.lorehelm.imageVolume.storageClassName }}
+  storageClassName: {{ .Values.lorehelm.imageVolume.storageClassName }}
+{{- end }}          
+  volumeMode: Filesystem
+  resources:
+    requests:
+      storage: {{ .Values.lorehelm.imageVolume.size }}
+{{- end }}

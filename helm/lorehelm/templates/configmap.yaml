@@ -1,0 +1,10 @@
+{{- if .Values.lorehelm.configYamlContent }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "lorehelm.fullname" $ }}-config
+data:
+  lorehelm.yaml: |
+{{ .Values.lorehelm.configYamlContent | indent 4 }}
+
+{{- end }}

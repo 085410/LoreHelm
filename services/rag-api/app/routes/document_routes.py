@@ -1,0 +1,2056 @@
+# app/routes/document_routes.py
+import os
+import sys
+import uuid
+from pathlib import Path
+import hashlib
+import re
+import traceback
+import aiofiles
+import aiofiles.os
+import asyncio
+import time
+from shutil import copyfileobj
+from typing import List, Iterable, Optional, Union, TYPE_CHECKING
+from concurrent.futures import ThreadPoolExecutor
+from fastapi import (
+    APIRouter,
+    Request,
+    UploadFile,
+    HTTPException,
+    File,
+    Form,
+    Body,
+    Query,
+    status,
+)
+from langchain_core.documents import Document
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from functools import lru_cache
+
+if TYPE_CHECKING:
+    from app.services.vector_store.async_pg_vector import AsyncPgVector
+    from app.services.vector_store.atlas_mongo_vector import AtlasMongoVector
+    from langchain_community.vectorstores.pgvector import PGVector as PgVector
+
+from app.config import (
+    logger,
+    vector_store,
+    VECTOR_DB_TYPE,
+    VectorDBType,
+    RAG_UPLOAD_DIR,
+    CHUNK_SIZE,
+    CHUNK_OVERLAP,
+    EMBEDDING_BATCH_SIZE,
+    EMBEDDING_MAX_QUEUE_SIZE,
+    PARALLEL_EXECUTION,
+    RAG_DISTANCE_THRESHOLD,
+    LOREHELM_INTERNAL_API_BASE_URL,
+)
+from app.scope import (
+    embedding_fingerprint_clause,
+    file_clause,
+    files_clause,
+    resolve_scope,
+    ScopeFilter,
+    security_metadata,
+    require_scope_value,
+)
+from app.services.lorehelm_embedding import (
+    DynamicEmbeddingContext,
+    DynamicEmbeddingResult,
+    LoreHelmEmbeddingClient,
+    LoreHelmEmbeddingError,
+    embedding_http_exception,
+    resolve_dynamic_embedding_context,
+)
+from app.docling_workers import (
+    DoclingWorkerCancelledError,
+    DoclingWorkerError,
+    DoclingWorkerIdentity,
+)
+
+# Warn once at import time if the user set a threshold under Atlas, where
+# the score direction is inverted (Atlas vectorSearchScore: higher = better)
+# and naive `score <= threshold` would keep the *weaker* matches. We scope
+# the filter to pgvector only until we grow a first-class "min similarity"
+# semantic for Atlas.
+#
+# Inspect the raw env var here rather than the parsed RAG_DISTANCE_THRESHOLD:
+# the parser in app.config deliberately skips the float() cast under Atlas
+# (so non-numeric stale values don't break startup), which means the parsed
+# value is always None for Atlas — and relying on it would suppress the
+# warning we want operators to see.
+if VECTOR_DB_TYPE == VectorDBType.ATLAS_MONGO and os.getenv(
+    "RAG_DISTANCE_THRESHOLD"
+) not in (None, ""):
+    logger.warning(
+        "RAG_DISTANCE_THRESHOLD is set but VECTOR_DB_TYPE=atlas-mongo; "
+        "Atlas returns similarity scores (higher = better) which would "
+        "invert the filter semantics, so the threshold will be ignored."
+    )
+
+
+def _apply_distance_threshold(documents):
+    """Drop (doc, score) tuples whose distance exceeds RAG_DISTANCE_THRESHOLD.
+
+    Only applied for pgvector, where similarity_search_with_score_by_vector
+    returns a distance (lower = more similar). Skipped for Atlas because its
+    score is a similarity (higher = better) and applying the same comparison
+    would keep the weakest matches and drop the strongest.
+    """
+    if RAG_DISTANCE_THRESHOLD is None:
+        return documents
+    if VECTOR_DB_TYPE == VectorDBType.ATLAS_MONGO:
+        return documents
+    return [(doc, score) for doc, score in documents if score <= RAG_DISTANCE_THRESHOLD]
+
+
+from app.constants import ERROR_MESSAGES
+from app.models import (
+    StoreDocument,
+    QueryRequestBody,
+    DocumentResponse,
+    QueryMultipleBody,
+)
+from app.services.vector_store.async_pg_vector import AsyncPgVector
+from app.utils.document_loader import (
+    get_loader,
+    clean_text,
+    process_documents,
+    cleanup_temp_encoding_file,
+)
+from app.utils.health import is_health_ok
+
+router = APIRouter()
+
+_INGESTION_ATTEMPT_ID_KEY = "_rag_ingestion_attempt_id"
+_INGESTION_ATTEMPT_STARTED_AT_NS_KEY = "_rag_ingestion_attempt_started_at_ns"
+_INGESTION_CHUNK_INDEX_KEY = "_rag_chunk_index"
+_MAX_REQUEST_CHUNK_SIZE = 10_000
+
+
+def _resolve_chunk_configuration(
+    chunk_size: Optional[int], chunk_overlap: Optional[int]
+) -> tuple[int, int]:
+    """Resolve optional per-request chunk settings without changing legacy defaults."""
+    resolved_size = CHUNK_SIZE if chunk_size is None else chunk_size
+    resolved_overlap = CHUNK_OVERLAP if chunk_overlap is None else chunk_overlap
+
+    if (
+        isinstance(resolved_size, bool)
+        or not isinstance(resolved_size, int)
+        or resolved_size <= 0
+        or resolved_size > _MAX_REQUEST_CHUNK_SIZE
+        or isinstance(resolved_overlap, bool)
+        or not isinstance(resolved_overlap, int)
+        or resolved_overlap < 0
+        or resolved_overlap >= resolved_size
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_CHUNK_CONFIGURATION"},
+        )
+
+    return resolved_size, resolved_overlap
+
+
+def _embedding_context_for_request(
+    request: Request,
+) -> Optional[DynamicEmbeddingContext]:
+    context = resolve_dynamic_embedding_context(request)
+    if context is not None and VECTOR_DB_TYPE != VectorDBType.PGVECTOR:
+        raise HTTPException(
+            status_code=501,
+            detail={"code": "DYNAMIC_EMBEDDING_UNSUPPORTED_VECTOR_STORE"},
+        )
+    return context
+
+
+def _dynamic_read_kwargs(context: Optional[DynamicEmbeddingContext]) -> dict:
+    if context is None:
+        return {}
+    return {"embedding_fingerprint": context.fingerprint}
+
+
+def _dynamic_embedding_http_exception(error: LoreHelmEmbeddingError) -> HTTPException:
+    return embedding_http_exception(error)
+
+
+def _log_dynamic_embedding_error(error: LoreHelmEmbeddingError, route: str) -> None:
+    logger.error(
+        "Dynamic embedding failed | route=%s | stage=%s | error=%s",
+        route,
+        error.stage,
+        error.code,
+    )
+
+
+async def _embed_dynamic_inputs(
+    context: DynamicEmbeddingContext, inputs: Iterable[str]
+) -> DynamicEmbeddingResult:
+    client = LoreHelmEmbeddingClient(base_url=LOREHELM_INTERNAL_API_BASE_URL)
+    return await client.embed_inputs(context=context, inputs=inputs)
+
+
+def _tag_documents_for_ingestion(documents: List[Document], file_id: str) -> str:
+    """Attach one attempt identity and source position to every document."""
+    ingestion_attempt_id = uuid.uuid4().hex
+    ingestion_attempt_started_at_ns = time.time_ns()
+
+    for chunk_index, document in enumerate(documents):
+        document.metadata = {
+            **(document.metadata or {}),
+            "file_id": file_id,
+            _INGESTION_CHUNK_INDEX_KEY: chunk_index,
+            _INGESTION_ATTEMPT_ID_KEY: ingestion_attempt_id,
+            _INGESTION_ATTEMPT_STARTED_AT_NS_KEY: ingestion_attempt_started_at_ns,
+        }
+
+    return ingestion_attempt_id
+
+
+def _order_documents_by_chunk_index(documents: List[Document]) -> List[Document]:
+    """Group ingestion attempts and restore source order within each group.
+
+    Repeated ingestions intentionally retain every row currently returned by the
+    vector store. Legacy rows stay first in their received order, followed by marked
+    attempts in start-time order. Within a group, preserve received order instead of
+    guessing when a chunk index is missing, invalid, or duplicated.
+    """
+
+    def order_group(group: List[Document]) -> List[Document]:
+        received_group = list(group)
+        chunk_indexes = []
+
+        for document in received_group:
+            chunk_index = (document.metadata or {}).get(_INGESTION_CHUNK_INDEX_KEY)
+            if (
+                isinstance(chunk_index, bool)
+                or not isinstance(chunk_index, int)
+                or chunk_index < 0
+            ):
+                return received_group
+            chunk_indexes.append(chunk_index)
+
+        if len(set(chunk_indexes)) != len(chunk_indexes):
+            return received_group
+
+        return [
+            document
+            for _, document in sorted(
+                zip(chunk_indexes, received_group), key=lambda item: item[0]
+            )
+        ]
+
+    attempt_groups = {}
+    legacy_documents = []
+    for document in documents:
+        metadata = document.metadata or {}
+        attempt_id = metadata.get(_INGESTION_ATTEMPT_ID_KEY)
+        started_at_ns = metadata.get(_INGESTION_ATTEMPT_STARTED_AT_NS_KEY)
+        if (
+            not isinstance(attempt_id, str)
+            or not attempt_id
+            or isinstance(started_at_ns, bool)
+            or not isinstance(started_at_ns, int)
+            or started_at_ns < 0
+        ):
+            legacy_documents.append(document)
+            continue
+
+        attempt_groups.setdefault((started_at_ns, attempt_id), []).append(document)
+
+    if not attempt_groups:
+        return legacy_documents
+
+    ordered_documents = list(legacy_documents)
+    for attempt_key in sorted(attempt_groups):
+        ordered_documents.extend(order_group(attempt_groups[attempt_key]))
+    return ordered_documents
+
+
+def calculate_num_batches(total: int, batch_size: int) -> int:
+    """Calculate the number of batches needed to process total items."""
+    if batch_size <= 0:
+        return 1
+    return (total + batch_size - 1) // batch_size
+
+
+def get_user_id(request: Request, entity_id: str = None, *, persistent: bool = True) -> str:
+    """Use verified scope for persistence; keep /text compatibility separate."""
+    if persistent:
+        resolve_scope(request, entity_id)
+        return entity_id or request.state.user["id"]
+    if not hasattr(request.state, "user"):
+        return entity_id if entity_id else "public"
+    else:
+        return entity_id if entity_id else request.state.user.get("id")
+
+
+def get_process_memory_details() -> str:
+    """Return lightweight process memory details for logging."""
+    parts = []
+
+    try:
+        with open("/proc/self/status", "r", encoding="utf-8") as status_file:
+            for line in status_file:
+                if line.startswith("VmRSS:"):
+                    rss_kib = int(line.split()[1])
+                    parts.append(f"rss_mb={rss_kib / 1024:.1f}")
+                elif line.startswith("VmHWM:"):
+                    hwm_kib = int(line.split()[1])
+                    parts.append(f"rss_peak_mb={hwm_kib / 1024:.1f}")
+    except (FileNotFoundError, OSError, ValueError, IndexError):
+        pass
+
+    try:
+        import resource
+
+        max_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        # Darwin reports ru_maxrss in bytes; Linux reports it in KiB.
+        max_rss_mb = (
+            max_rss / (1024 * 1024) if sys.platform == "darwin" else max_rss / 1024
+        )
+
+        if not any(part.startswith("rss_peak_mb=") for part in parts):
+            parts.append(f"rss_peak_mb={max_rss_mb:.1f}")
+    except (ImportError, AttributeError, OSError, ValueError):
+        pass
+
+    return " | ".join(parts) if parts else "rss_mb=unknown"
+
+
+def build_ingestion_context(
+    route_name: str,
+    user_id: str,
+    file_id: str,
+    filename: str,
+    content_type: Optional[str] = None,
+    temp_file_path: Optional[str] = None,
+    known_type: Optional[str] = None,
+    file_ext: Optional[str] = None,
+    chunk_count: Optional[int] = None,
+    include_memory: bool = False,
+) -> str:
+    """Build a compact ingestion context string for logs."""
+    parts = [
+        f"route={route_name}",
+        f"user_id={user_id}",
+        f"file_id={file_id}",
+        f"filename={filename}",
+    ]
+    if content_type:
+        parts.append(f"content_type={content_type}")
+    if temp_file_path:
+        try:
+            file_size_bytes = os.path.getsize(temp_file_path)
+            parts.append(f"file_size_bytes={file_size_bytes}")
+        except OSError:
+            pass
+    if known_type:
+        parts.append(f"known_type={known_type}")
+    if file_ext:
+        parts.append(f"file_ext={file_ext}")
+    if chunk_count is not None:
+        parts.append(f"chunk_count={chunk_count}")
+    if include_memory:
+        parts.append(get_process_memory_details())
+    return " | ".join(parts)
+
+
+async def save_upload_file_async(file: UploadFile, temp_file_path: str) -> None:
+    """Save uploaded file asynchronously."""
+    try:
+        async with aiofiles.open(temp_file_path, "wb") as temp_file:
+            chunk_size = 64 * 1024  # 64 KB
+            while content := await file.read(chunk_size):
+                await temp_file.write(content)
+    except Exception as e:
+        logger.error(
+            "Failed to save uploaded file | Path: %s | Error: %s | Traceback: %s",
+            temp_file_path,
+            type(e).__name__,
+            "<redacted>",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to save the uploaded file. Error: {type(e).__name__}",
+        )
+
+
+def save_upload_file_sync(file: UploadFile, temp_file_path: str) -> None:
+    """Save uploaded file synchronously."""
+    try:
+        with open(temp_file_path, "wb") as temp_file:
+            copyfileobj(file.file, temp_file)
+    except Exception as e:
+        logger.error(
+            "Failed to save uploaded file | Path: %s | Error: %s | Traceback: %s",
+            temp_file_path,
+            type(e).__name__,
+            "<redacted>",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to save the uploaded file. Error: {type(e).__name__}",
+        )
+
+
+def validate_file_path(base_dir: str, file_path: str) -> Optional[str]:
+    """Validate that file_path resolves within base_dir. Returns resolved absolute path or None."""
+    if not file_path or not file_path.strip():
+        return None
+    try:
+        allowed = Path(base_dir).resolve()
+        requested = Path(os.path.join(base_dir, file_path)).resolve()
+        requested.relative_to(allowed)
+        return str(requested)
+    except (ValueError, RuntimeError, TypeError, OSError):
+        return None
+
+
+def _make_unique_temp_path(user_id: str, filename: str) -> Optional[str]:
+    """Build a unique temp file path under RAG_UPLOAD_DIR/{user_id}/ to prevent
+    concurrent upload collisions. Returns a validated absolute path, or None if
+    the raw filename would escape RAG_UPLOAD_DIR (path traversal rejection)."""
+    # Validate the raw filename to reject traversal attempts
+    if validate_file_path(RAG_UPLOAD_DIR, os.path.join(user_id, filename)) is None:
+        return None
+    # unique_name is stem + "_" + [0-9a-f]{32} + suffix — no path separators,
+    # so it cannot escape the directory validated above.
+    p = Path(filename)
+    unique_name = f"{p.stem}_{uuid.uuid4().hex}{p.suffix}"
+    return str(Path(RAG_UPLOAD_DIR, user_id, unique_name).resolve())
+
+
+async def load_file_content(
+    filename: str,
+    content_type: str,
+    file_path: str,
+    executor,
+    raw_text: bool = False,
+) -> tuple:
+    """Load file content using appropriate loader.
+
+    Pass ``raw_text=True`` when the caller wants verbatim file contents (e.g.
+    the ``/text`` endpoint) so text-formatted files are not semantically
+    parsed.
+    """
+    loader = None
+    try:
+        loader, known_type, file_ext = get_loader(
+            filename, content_type, file_path, raw_text=raw_text
+        )
+        loop = asyncio.get_running_loop()
+        data = await loop.run_in_executor(executor, lambda: list(loader.lazy_load()))
+        return data, known_type, file_ext
+    finally:
+        # Clean up temporary UTF-8 file if it was created for encoding conversion
+        if loader is not None:
+            cleanup_temp_encoding_file(loader)
+
+
+def extract_text_from_documents(documents: List[Document], file_ext: str) -> str:
+    """Extract text content from loaded documents."""
+    text_content = ""
+    if documents:
+        for doc in documents:
+            if hasattr(doc, "page_content"):
+                # Clean text if it's a PDF
+                if file_ext == "pdf":
+                    text_content += clean_text(doc.page_content) + "\n"
+                else:
+                    text_content += doc.page_content + "\n"
+
+    # Remove trailing newline
+    return text_content.rstrip("\n")
+
+
+async def cleanup_temp_file_async(file_path: str) -> None:
+    """Clean up temporary file asynchronously."""
+    try:
+        await aiofiles.os.remove(file_path)
+    except Exception as e:
+        logger.error(
+            "Failed to remove temporary file | Path: %s | Error: %s | Traceback: %s",
+            file_path,
+            type(e).__name__,
+            "<redacted>",
+        )
+
+
+@router.get("/ids")
+async def get_all_ids(request: Request, entity_id: str = None):
+    scope = resolve_scope(request, entity_id)
+    embedding_context = _embedding_context_for_request(request)
+    read_kwargs = _dynamic_read_kwargs(embedding_context)
+    try:
+        if isinstance(vector_store, AsyncPgVector):
+            ids = await vector_store.get_all_ids(
+                owners=scope.owners,
+                tenant_id=scope.tenant_id,
+                executor=request.app.state.thread_pool,
+                **read_kwargs,
+            )
+        else:
+            ids = vector_store.get_all_ids(
+                owners=scope.owners, tenant_id=scope.tenant_id, **read_kwargs
+            )
+
+        return list(set(ids))
+    except HTTPException as http_exc:
+        logger.error(
+            "HTTP Exception in get_all_ids | Status: %d | Detail: %s",
+            http_exc.status_code,
+            "RAG request failed",
+        )
+        raise http_exc
+    except Exception as e:
+        logger.error(
+            "Failed to get all IDs | Error: %s | Traceback: %s",
+            type(e).__name__,
+            "<redacted>",
+        )
+        raise HTTPException(status_code=500, detail=type(e).__name__)
+
+
+@router.get("/health")
+async def health_check():
+    try:
+        if await is_health_ok():
+            return {"status": "UP"}
+        else:
+            logger.error("Health check failed")
+            return {"status": "DOWN"}, 503
+    except Exception as e:
+        logger.error(
+            "Error during health check | Error: %s | Traceback: %s",
+            type(e).__name__,
+            "<redacted>",
+        )
+        return {"status": "DOWN", "error": type(e).__name__}, 503
+
+
+@router.get("/documents", response_model=list[DocumentResponse])
+async def get_documents_by_ids(
+    request: Request, ids: list[str] = Query(...), entity_id: str = None
+):
+    scope = resolve_scope(request, entity_id)
+    embedding_context = _embedding_context_for_request(request)
+    read_kwargs = _dynamic_read_kwargs(embedding_context)
+    try:
+        if isinstance(vector_store, AsyncPgVector):
+            existing_ids = await vector_store.get_filtered_ids(
+                ids,
+                owners=scope.owners,
+                tenant_id=scope.tenant_id,
+                executor=request.app.state.thread_pool,
+                **read_kwargs,
+            )
+            documents = await vector_store.get_documents_by_ids(
+                ids,
+                owners=scope.owners,
+                tenant_id=scope.tenant_id,
+                executor=request.app.state.thread_pool,
+                **read_kwargs,
+            )
+        else:
+            existing_ids = vector_store.get_filtered_ids(
+                ids, owners=scope.owners, tenant_id=scope.tenant_id, **read_kwargs
+            )
+            documents = vector_store.get_documents_by_ids(
+                ids, owners=scope.owners, tenant_id=scope.tenant_id, **read_kwargs
+            )
+
+        # A file outside the caller's scope reads as absent rather than refused,
+        # so this route is not an existence oracle over the deployment.
+        if not all(id in existing_ids for id in ids):
+            raise HTTPException(status_code=404, detail="One or more IDs not found")
+
+        # Ensure documents list is not empty
+        if not documents:
+            raise HTTPException(
+                status_code=404, detail="No documents found for the given IDs"
+            )
+
+        return documents
+    except HTTPException as http_exc:
+        logger.error(
+            "HTTP Exception in get_documents_by_ids | Status: %d | Detail: %s",
+            http_exc.status_code,
+            "RAG request failed",
+        )
+        raise http_exc
+    except Exception as e:
+        logger.error(
+            "Error getting documents by IDs | IDs: %s | Error: %s | Traceback: %s",
+            ids,
+            type(e).__name__,
+            "<redacted>",
+        )
+        raise HTTPException(status_code=500, detail=type(e).__name__)
+
+
+@router.delete("/internal/tenant-data", status_code=204)
+async def delete_tenant_data(request: Request):
+    tenant_id = getattr(request.state, "tenant_purge_id", None)
+    if not tenant_id:
+        raise HTTPException(status_code=401, detail="Invalid RAG authentication")
+    if isinstance(vector_store, AsyncPgVector):
+        await vector_store.delete_tenant(tenant_id, executor=request.app.state.thread_pool)
+    else:
+        vector_store.delete_tenant(tenant_id)
+
+
+@router.delete("/documents")
+async def delete_documents(
+    request: Request, document_ids: List[str] = Body(...), entity_id: str = None,
+    retrieval_revision: str = None,
+):
+    scope = resolve_scope(request, entity_id)
+    _embedding_context_for_request(request)
+    try:
+        if retrieval_revision is not None:
+            # A cancelled build can finish an in-flight batch after deletion. Only
+            # remove that revision, never another run's active or pending vectors.
+            if (not re.fullmatch(r"[a-f0-9]{64}", retrieval_revision)
+                    or not document_ids or not isinstance(vector_store, AsyncPgVector)):
+                raise HTTPException(status_code=400, detail="KNOWLEDGE_REVISION_INVALID")
+            for file_id in document_ids:
+                require_scope_value(file_id)
+                for owner in scope.owners:
+                    await vector_store.delete_by_metadata(
+                        {"tenant_id": scope.tenant_id, "user_id": owner,
+                         "file_id": file_id, "retrieval_revision": retrieval_revision},
+                        executor=request.app.state.thread_pool,
+                    )
+            return {"message": "Knowledge revision deleted"}
+        # DELETE is a cleanup contract: an absent or already-cleaned resource is
+        # successful. Scope filtering remains authoritative, and the response
+        # does not reveal whether an unknown id exists for another tenant.
+        if isinstance(vector_store, AsyncPgVector):
+            existing_ids = await vector_store.get_filtered_ids(
+                document_ids,
+                owners=scope.owners, tenant_id=scope.tenant_id,
+                executor=request.app.state.thread_pool,
+            )
+        else:
+            existing_ids = vector_store.get_filtered_ids(
+                document_ids, owners=scope.owners, tenant_id=scope.tenant_id
+            )
+
+        existing_set = set(existing_ids)
+        scoped_ids = [file_id for file_id in document_ids if file_id in existing_set]
+        already_absent = len(document_ids) - len(scoped_ids)
+
+        if not scoped_ids:
+            logger.info(
+                "INDEX_RUN_CLEANUP resource=RAG_DOCUMENT status=ALREADY_ABSENT count=%d",
+                already_absent,
+            )
+            return {"message": "Documents already absent", "already_absent": already_absent}
+
+        if isinstance(vector_store, AsyncPgVector):
+            await vector_store.delete_scoped(
+                ids=scoped_ids,
+                owners=scope.owners, tenant_id=scope.tenant_id,
+                executor=request.app.state.thread_pool,
+            )
+        else:
+            vector_store.delete_scoped(ids=scoped_ids, owners=scope.owners, tenant_id=scope.tenant_id)
+
+        file_count = len(scoped_ids)
+        logger.info(
+            "INDEX_RUN_CLEANUP resource=RAG_DOCUMENT status=CLEANED deleted=%d alreadyAbsent=%d",
+            file_count,
+            already_absent,
+        )
+        return {
+            "message": f"Documents for {file_count} file{'s' if file_count > 1 else ''} deleted successfully",
+            "already_absent": already_absent,
+        }
+    except HTTPException as http_exc:
+        logger.error(
+            "HTTP Exception in delete_documents | Status: %d | Detail: %s",
+            http_exc.status_code,
+            "RAG request failed",
+        )
+        raise http_exc
+    except Exception as e:
+        logger.error(
+            "Failed to delete documents | IDs: %s | Error: %s | Traceback: %s",
+            document_ids,
+            type(e).__name__,
+            "<redacted>",
+        )
+        raise HTTPException(status_code=500, detail=type(e).__name__)
+
+
+# Cache the embedding function with LRU cache
+@lru_cache(maxsize=128)
+def get_cached_query_embedding(query: str):
+    return vector_store.embedding_function.embed_query(query)
+
+
+@router.post("/query")
+async def query_embeddings_by_file_id(
+    body: QueryRequestBody,
+    request: Request,
+):
+    scope = resolve_scope(request, body.entity_id)
+    embedding_context = _embedding_context_for_request(request)
+
+    try:
+        if embedding_context is None:
+            embedding = await asyncio.get_running_loop().run_in_executor(
+                request.app.state.query_pool, get_cached_query_embedding, body.query
+            )
+            query_filter = scope.predicate(file_clause(body.file_id))
+        else:
+            result = await _embed_dynamic_inputs(embedding_context, [body.query])
+            embedding = result.vectors[0]
+            query_filter = scope.predicate(
+                file_clause(body.file_id),
+                embedding_fingerprint_clause(embedding_context.fingerprint),
+            )
+
+        if isinstance(vector_store, AsyncPgVector):
+            documents = await vector_store.asimilarity_search_with_score_by_vector(
+                embedding,
+                k=body.k,
+                filter=query_filter,
+                executor=request.app.state.query_pool,
+            )
+        else:
+            documents = await asyncio.get_running_loop().run_in_executor(
+                request.app.state.query_pool,
+                lambda: vector_store.similarity_search_with_score_by_vector(embedding, k=body.k, filter=query_filter),
+            )
+
+        return _apply_distance_threshold(documents)
+
+    except HTTPException as http_exc:
+        logger.error(
+            "HTTP Exception in query_embeddings_by_file_id | Status: %d | Detail: %s",
+            http_exc.status_code,
+            "RAG request failed",
+        )
+        raise http_exc
+    except LoreHelmEmbeddingError as embedding_error:
+        _log_dynamic_embedding_error(embedding_error, "query_by_file_id")
+        raise _dynamic_embedding_http_exception(embedding_error) from None
+    except Exception as e:
+        logger.error(
+            "Error in query embeddings | File ID: %s | Query: %s | Error: %s | Traceback: %s",
+            body.file_id,
+            "<redacted>",
+            type(e).__name__,
+            "<redacted>",
+        )
+        raise HTTPException(status_code=500, detail=type(e).__name__)
+
+
+async def _process_documents_async_pipeline(
+    documents: List[Document],
+    file_id: str,
+    vector_store: "AsyncPgVector",
+    executor: "ThreadPoolExecutor",
+    *,
+    tenant_id: str,
+    user_id: str,
+    parallel_execution: int = 1,
+) -> List[str]:
+    """
+    Process documents using async producer-consumer pattern for batched embedding and insertion.
+
+    Args:
+        documents: List of Document objects to process
+        file_id: Unique identifier for the file being processed
+        vector_store: AsyncPgVector instance for document storage
+        executor: ThreadPoolExecutor for concurrent operations
+
+    Returns:
+        List of document IDs that were successfully inserted
+    """
+    ScopeFilter(owners=(user_id,), tenant_id=tenant_id)
+    require_scope_value(file_id)
+    total_chunks = len(documents)
+    if total_chunks == 0:
+        return []
+
+    ingestion_attempt_id = _tag_documents_for_ingestion(documents, file_id)
+
+    # Create queues for producer-consumer pattern
+    # embedding_queue is bounded to limit document data held in memory.
+    embedding_queue = asyncio.Queue(maxsize=EMBEDDING_MAX_QUEUE_SIZE)
+    all_ids = []
+    successful_batch_ids = {}
+    failure_event = asyncio.Event()
+    in_flight_insert_tasks = set()
+    cleanup_needed = False
+
+    num_batches = calculate_num_batches(total_chunks, EMBEDDING_BATCH_SIZE)
+    consumer_count = max(1, min(parallel_execution, num_batches))
+
+    logger.info(
+        "Starting async pipeline | user_id=%s | file_id=%s | total_chunks=%d | batch_size=%d | consumers=%d | %s",
+        user_id,
+        file_id,
+        total_chunks,
+        EMBEDDING_BATCH_SIZE,
+        consumer_count,
+        get_process_memory_details(),
+    )
+
+    async def batch_producer():
+        """Produce document batches and put them in the queue."""
+        try:
+            for batch_idx in range(num_batches):
+                if failure_event.is_set():
+                    break
+
+                start_idx = batch_idx * EMBEDDING_BATCH_SIZE
+                end_idx = min(start_idx + EMBEDDING_BATCH_SIZE, total_chunks)
+                batch_documents = documents[start_idx:end_idx]
+                batch_ids = [file_id] * len(batch_documents)
+
+                logger.debug(
+                    "Queueing batch | user_id=%s | file_id=%s | batch=%d/%d | chunk_range=%d-%d | batch_chunks=%d",
+                    user_id,
+                    file_id,
+                    batch_idx + 1,
+                    num_batches,
+                    start_idx,
+                    end_idx - 1,
+                    len(batch_documents),
+                )
+
+                # Put batch in queue for processing
+                await embedding_queue.put(
+                    (batch_documents, batch_ids, batch_idx + 1, num_batches)
+                )
+            # Signal normal completion. Failure and cancellation paths are
+            # cancelled by the caller and must never block enqueueing sentinels.
+            if not failure_event.is_set():
+                for _ in range(consumer_count):
+                    await embedding_queue.put(None)
+        except asyncio.CancelledError:
+            failure_event.set()
+            raise
+        except Exception as e:
+            failure_event.set()
+            logger.error("Error in batch producer: %s", type(e).__name__)
+            raise
+
+    async def insert_batch(
+        batch_documents: List[Document], batch_ids: List[str]
+    ) -> List[str]:
+        """Track started inserts so rollback waits for executor-backed work."""
+        nonlocal cleanup_needed
+        insert_task = asyncio.create_task(
+            vector_store.aadd_documents(
+                batch_documents, ids=batch_ids, executor=executor
+            )
+        )
+        in_flight_insert_tasks.add(insert_task)
+        try:
+            batch_result_ids = await asyncio.shield(insert_task)
+            cleanup_needed = True
+            return batch_result_ids
+        finally:
+            if insert_task.done():
+                try:
+                    insert_task.result()
+                    cleanup_needed = True
+                except BaseException:
+                    pass
+                in_flight_insert_tasks.discard(insert_task)
+
+    async def wait_for_in_flight_inserts() -> None:
+        """Wait for started inserts before rollback can delete inserted vectors."""
+        nonlocal cleanup_needed
+        if not in_flight_insert_tasks:
+            return
+
+        pending_tasks = list(in_flight_insert_tasks)
+        logger.warning(
+            "Waiting for in-flight inserts before rollback | user_id=%s | file_id=%s | inserts=%d | %s",
+            user_id,
+            file_id,
+            len(pending_tasks),
+            get_process_memory_details(),
+        )
+        results = await asyncio.gather(*pending_tasks, return_exceptions=True)
+        for insert_task, result in zip(pending_tasks, results):
+            in_flight_insert_tasks.discard(insert_task)
+            if not isinstance(result, BaseException):
+                cleanup_needed = True
+
+    async def embedding_consumer():
+        """Consume batches from queue, embed and insert into database."""
+        try:
+            while True:
+                item = await embedding_queue.get()
+                try:
+                    if item is None:  # End signal
+                        break
+
+                    # A peer can fail before gather() resumes and cancels this task.
+                    # Acknowledge already-queued work without starting another insert.
+                    if failure_event.is_set():
+                        continue
+
+                    batch_documents, batch_ids, batch_num, total_batches = item
+
+                    logger.debug(
+                        "Inserting batch | user_id=%s | file_id=%s | batch=%d/%d | batch_chunks=%d",
+                        user_id,
+                        file_id,
+                        batch_num,
+                        total_batches,
+                        len(batch_documents),
+                    )
+
+                    try:
+                        # Insert batch into database
+                        batch_result_ids = await insert_batch(
+                            batch_documents, batch_ids
+                        )
+                        successful_batch_ids[batch_num] = batch_result_ids
+                    except Exception as e:
+                        failure_event.set()
+                        logger.error(
+                            "Error processing batch | user_id=%s | file_id=%s | batch=%d/%d | error=%s | %s",
+                            user_id,
+                            file_id,
+                            batch_num,
+                            total_batches,
+                            type(e).__name__,
+                            get_process_memory_details(),
+                        )
+                        raise
+                finally:
+                    embedding_queue.task_done()
+
+        except Exception as e:
+            if not failure_event.is_set():
+                failure_event.set()
+                logger.error("Fatal error in embedding consumer: %s", type(e).__name__)
+            raise
+
+    producer_task = None
+    consumer_tasks: List[asyncio.Task] = []
+
+    try:
+        # Start producer and consumers concurrently
+        producer_task = asyncio.create_task(batch_producer())
+        consumer_tasks = [
+            asyncio.create_task(embedding_consumer()) for _ in range(consumer_count)
+        ]
+
+        # Wait for all tasks to complete
+        await asyncio.gather(producer_task, *consumer_tasks, return_exceptions=False)
+
+        for batch_num in range(1, num_batches + 1):
+            all_ids.extend(successful_batch_ids[batch_num])
+
+        logger.info(
+            "Async pipeline completed | user_id=%s | file_id=%s | inserted_ids=%d | %s",
+            user_id,
+            file_id,
+            len(all_ids),
+            get_process_memory_details(),
+        )
+
+        return all_ids
+
+    except (Exception, asyncio.CancelledError) as e:
+        failure_event.set()
+        logger.error(
+            "Pipeline failed | user_id=%s | file_id=%s | inserted_batches=%d | error=%s | %s",
+            user_id,
+            file_id,
+            len(successful_batch_ids),
+            type(e).__name__,
+            get_process_memory_details(),
+        )
+        if producer_task is not None or consumer_tasks:
+            # if one of the tasks is still running, cancel it
+            if producer_task is not None and not producer_task.done():
+                producer_task.cancel()
+            for consumer_task in consumer_tasks:
+                if not consumer_task.done():
+                    consumer_task.cancel()
+
+            # Await cancelled tasks to ensure proper cleanup
+            tasks_to_await = []
+            if producer_task is not None:
+                tasks_to_await.append(producer_task)
+            tasks_to_await.extend(consumer_tasks)
+            if tasks_to_await:
+                await asyncio.gather(*tasks_to_await, return_exceptions=True)
+
+        await wait_for_in_flight_inserts()
+
+        if cleanup_needed:
+            try:
+                logger.warning(
+                    "Performing rollback | user_id=%s | file_id=%s | %s",
+                    user_id,
+                    file_id,
+                    get_process_memory_details(),
+                )
+                await vector_store.delete_by_metadata(
+                    {
+                        "tenant_id": tenant_id,
+                        "user_id": user_id,
+                        "file_id": file_id,
+                        _INGESTION_ATTEMPT_ID_KEY: ingestion_attempt_id,
+                    },
+                    executor=executor,
+                )
+                logger.info(
+                    "Rollback completed | user_id=%s | file_id=%s | %s",
+                    user_id,
+                    file_id,
+                    get_process_memory_details(),
+                )
+            except Exception as cleanup_error:
+                logger.error(
+                    "Rollback failed | user_id=%s | file_id=%s | error=%s | %s",
+                    user_id,
+                    file_id,
+                    type(cleanup_error).__name__,
+                    get_process_memory_details(),
+                )
+
+        # Re-raise the original error
+        raise
+
+
+async def _process_documents_batched_sync(
+    documents: List[Document],
+    file_id: str,
+    user_id: str,
+    vector_store: Union["PgVector", "AtlasMongoVector"],
+    executor: "ThreadPoolExecutor",
+    *,
+    tenant_id: str,
+) -> List[str]:
+    """
+    Process documents in batches using synchronous vector store operations.
+
+    Args:
+        documents: List of Document objects to process
+        file_id: Unique identifier for the file being processed
+        user_id: Owner of the chunks being written; scopes the rollback
+        vector_store: Synchronous vector store instance (ExtendedPgVector or AtlasMongoVector)
+        executor: ThreadPoolExecutor for running sync operations
+
+    Returns:
+        List of document IDs that were successfully inserted
+    """
+    ScopeFilter(owners=(user_id,), tenant_id=tenant_id)
+    require_scope_value(file_id)
+    total_chunks = len(documents)
+    if total_chunks == 0:
+        return []
+
+    all_ids = []
+    num_batches = calculate_num_batches(total_chunks, EMBEDDING_BATCH_SIZE)
+
+    logger.info(
+        "Processing file %s with sync batching: %d batches of %d chunks each",
+        file_id,
+        num_batches,
+        EMBEDDING_BATCH_SIZE,
+    )
+
+    loop = asyncio.get_running_loop()
+
+    for batch_idx in range(num_batches):
+        start_idx = batch_idx * EMBEDDING_BATCH_SIZE
+        end_idx = min(start_idx + EMBEDDING_BATCH_SIZE, total_chunks)
+        batch_documents = documents[start_idx:end_idx]
+        batch_ids = [file_id] * len(batch_documents)
+
+        logger.info(
+            "Processing batch %d/%d: chunks %d-%d (%d chunks)",
+            batch_idx + 1,
+            num_batches,
+            start_idx,
+            end_idx - 1,
+            len(batch_documents),
+        )
+
+        try:
+            # Wrap sync call in executor to avoid blocking the event loop
+            batch_result_ids = await loop.run_in_executor(
+                executor,
+                lambda docs=batch_documents, ids=batch_ids: vector_store.add_documents(
+                    docs, ids=ids
+                ),
+            )
+            all_ids.extend(batch_result_ids)
+
+        except Exception as batch_error:
+            logger.error("Batch %d failed: %s", batch_idx + 1, type(batch_error).__name__)
+
+            # Rollback entire file from vector store
+            if (
+                all_ids
+            ):  # any batch succeeded (i.e., any chunks for this file were inserted)
+                logger.warning("Rolling back file %s due to batch failure", file_id)
+                try:
+                    await loop.run_in_executor(
+                        executor,
+                        lambda: vector_store.delete_scoped(
+                            ids=[file_id], owners=[user_id], tenant_id=tenant_id
+                        ),
+                    )
+                    logger.info("Rollback completed for file %s", file_id)
+                except Exception as rollback_error:
+                    logger.error(
+                        "Rollback failed for file %s: %s", file_id, type(rollback_error).__name__
+                    )
+
+            raise batch_error
+
+    return all_ids
+
+
+def generate_digest(page_content: str) -> str:
+    return hashlib.md5(page_content.encode("utf-8", "ignore")).hexdigest()
+
+
+def _prepare_documents_sync(
+    data: Iterable[Document],
+    file_id: str,
+    user_id: str,
+    clean_content: bool,
+    tenant_id: str,
+    embedding_context: Optional[DynamicEmbeddingContext] = None,
+    chunk_size: int = CHUNK_SIZE,
+    chunk_overlap: int = CHUNK_OVERLAP,
+) -> List[Document]:
+    """
+    Synchronous document preparation - runs in executor to avoid blocking event loop.
+    Handles text splitting, cleaning, and metadata preparation.
+    """
+    ScopeFilter(owners=(user_id,), tenant_id=tenant_id)
+    require_scope_value(file_id)
+    text_splitter = RecursiveCharacterTextSplitter(
+        chunk_size=chunk_size, chunk_overlap=chunk_overlap
+    )
+    documents = text_splitter.split_documents(data)
+
+    # If `clean_content` is True, clean the page_content of each document (remove null bytes)
+    if clean_content:
+        for doc in documents:
+            doc.page_content = clean_text(doc.page_content)
+
+    # Preparing documents with page content and metadata for insertion.
+    return [
+        Document(
+            page_content=doc.page_content,
+            metadata=security_metadata(
+                {**(doc.metadata or {}), "digest": generate_digest(doc.page_content)},
+                tenant_id=tenant_id,
+                user_id=user_id,
+                file_id=file_id,
+                embedding_profile_id=(
+                    embedding_context.profile_id if embedding_context else None
+                ),
+                embedding_fingerprint=(
+                    embedding_context.fingerprint if embedding_context else None
+                ),
+            ),
+        )
+        for doc in documents
+    ]
+
+
+async def store_data_in_vector_db(
+    data: Iterable[Document],
+    file_id: str,
+    user_id: str,
+    *,
+    tenant_id: str,
+    clean_content: bool = False,
+    executor=None,
+    route_name: str = "unknown",
+    filename: Optional[str] = None,
+    content_type: Optional[str] = None,
+    temp_file_path: Optional[str] = None,
+    embedding_context: Optional[DynamicEmbeddingContext] = None,
+    chunk_size: int = CHUNK_SIZE,
+    chunk_overlap: int = CHUNK_OVERLAP,
+    prepared_documents: Optional[List[Document]] = None,
+    embedding_texts: Optional[List[str]] = None,
+) -> dict:
+    start_time = time.perf_counter()
+    # Run document preparation in executor to avoid blocking the event loop
+    loop = asyncio.get_running_loop()
+    docs = prepared_documents if prepared_documents is not None else await loop.run_in_executor(
+        executor,
+        _prepare_documents_sync,
+        data,
+        file_id,
+        user_id,
+        clean_content,
+        tenant_id,
+        embedding_context,
+        chunk_size,
+        chunk_overlap,
+    )
+
+    logger.info(
+        "Documents prepared | %s",
+        build_ingestion_context(
+            route_name=route_name,
+            user_id=user_id,
+            file_id=file_id,
+            filename=filename or file_id,
+            content_type=content_type,
+            temp_file_path=temp_file_path,
+            chunk_count=len(docs),
+            include_memory=True,
+        ),
+    )
+
+    try:
+        if embedding_context is not None:
+            # Resolve every vector before opening the write transaction. A
+            # failed later gateway batch can therefore never leave partial
+            # dynamic vectors behind.
+            _tag_documents_for_ingestion(docs, file_id)
+            result = await _embed_dynamic_inputs(
+                embedding_context, embedding_texts if embedding_texts is not None else [document.page_content for document in docs]
+            )
+            texts = [document.page_content for document in docs]
+            metadatas = [document.metadata for document in docs]
+            file_ids = [file_id] * len(docs)
+            if isinstance(vector_store, AsyncPgVector):
+                ids = await vector_store.aadd_embeddings(
+                    texts,
+                    result.vectors,
+                    metadatas=metadatas,
+                    ids=file_ids,
+                    executor=executor,
+                )
+            else:
+                ids = await loop.run_in_executor(
+                    executor,
+                    lambda: vector_store.add_embeddings(
+                        texts,
+                        result.vectors,
+                        metadatas=metadatas,
+                        ids=file_ids,
+                    ),
+                )
+        elif EMBEDDING_BATCH_SIZE <= 0:
+            # synchronously embed the file and insert into vector store in one go
+            if isinstance(vector_store, AsyncPgVector):
+                _tag_documents_for_ingestion(docs, file_id)
+                ids = await vector_store.aadd_documents(
+                    docs, ids=[file_id] * len(docs), executor=executor
+                )
+            else:
+                ids = vector_store.add_documents(docs, ids=[file_id] * len(docs))
+        else:
+            # asynchronously embed the file and insert into vector store as it is embedding
+            # to lessen memory impact and speed up slightly as the majority of the document
+            # is inserted into db by the time it is fully embedded
+
+            if isinstance(vector_store, AsyncPgVector):
+                ids = await _process_documents_async_pipeline(
+                    docs,
+                    file_id,
+                    vector_store,
+                    executor,
+                    tenant_id=tenant_id,
+                    parallel_execution=max(1, PARALLEL_EXECUTION),
+                    user_id=user_id,
+                )
+            else:
+                # Fallback to batched processing for sync vector stores
+                ids = await _process_documents_batched_sync(
+                    docs, file_id, user_id, vector_store, executor, tenant_id=tenant_id
+                )
+
+        logger.info(
+            "Ingestion completed | %s | inserted_ids=%d | elapsed_ms=%d",
+            build_ingestion_context(
+                route_name=route_name,
+                user_id=user_id,
+                file_id=file_id,
+                filename=filename or file_id,
+                content_type=content_type,
+                temp_file_path=temp_file_path,
+                chunk_count=len(docs),
+                include_memory=True,
+            ),
+            len(ids),
+            int((time.perf_counter() - start_time) * 1000),
+        )
+        return {"message": "Documents added successfully", "ids": ids}
+
+    except LoreHelmEmbeddingError as embedding_error:
+        _log_dynamic_embedding_error(embedding_error, route_name)
+        raise _dynamic_embedding_http_exception(embedding_error) from None
+    except Exception as e:
+        logger.error(
+            "Failed to store data in vector DB | %s | elapsed_ms=%d | Error: %s | Traceback: %s",
+            build_ingestion_context(
+                route_name=route_name,
+                user_id=user_id,
+                file_id=file_id,
+                filename=filename or file_id,
+                content_type=content_type,
+                temp_file_path=temp_file_path,
+                chunk_count=len(docs),
+                include_memory=True,
+            ),
+            int((time.perf_counter() - start_time) * 1000),
+            type(e).__name__,
+            "<redacted>",
+        )
+        return {"message": "An error occurred while adding documents.", "error": type(e).__name__}
+
+
+@router.post("/knowledge/embed")
+async def embed_knowledge_manifest(request: Request):
+    from app.knowledge import validate_manifest
+
+    scope = resolve_scope(request)
+    context = _embedding_context_for_request(request)
+    if context is None:
+        raise HTTPException(status_code=401, detail={"code": "DYNAMIC_EMBEDDING_REQUIRED"})
+    if request.state.user.get("knowledge_base_operation") not in (None, "INDEX"):
+        raise HTTPException(status_code=403, detail={"code": "KNOWLEDGE_INDEX_AUTHORITY_REQUIRED"})
+    payload = bytearray()
+    async for part in request.stream():
+        payload.extend(part)
+        if len(payload) > 24 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail={"code": "KNOWLEDGE_MANIFEST_TOO_LARGE"})
+    file_id, docs, embedding_texts = validate_manifest(
+        payload, scope, context, request.state.user.get("knowledge_base_id")
+    )
+    result = await store_data_in_vector_db(
+        data=[], file_id=file_id, user_id=request.state.user["id"],
+        tenant_id=scope.tenant_id, embedding_context=context,
+        executor=request.app.state.thread_pool, route_name="knowledge/embed",
+        prepared_documents=docs, embedding_texts=embedding_texts,
+    )
+    if "error" in result:
+        raise HTTPException(status_code=502, detail={"code": "KNOWLEDGE_VECTOR_WRITE_FAILED"})
+    return {"status": True, "file_id": file_id, "chunk_count": len(docs)}
+
+
+@router.post("/knowledge/parse")
+async def parse_knowledge_pdf(
+    request: Request,
+    file: UploadFile = File(...),
+    document_id: str = Form(...),
+    run_id: str = Form(...),
+    revision: str = Form(...),
+):
+    """Parse a private Knowledge PDF with Docling; no artifact is publicly exposed."""
+    from app.docling_models import DoclingModelsNotReadyError
+    from app.parsers import DoclingParserError
+
+    scope = resolve_scope(request)
+    if _embedding_context_for_request(request) is None:
+        raise HTTPException(status_code=401, detail={"code": "DYNAMIC_EMBEDDING_REQUIRED"})
+    if request.state.user.get("knowledge_base_operation") not in (None, "INDEX"):
+        raise HTTPException(status_code=403, detail={"code": "KNOWLEDGE_INDEX_AUTHORITY_REQUIRED"})
+    knowledge_base_id = request.state.user.get("knowledge_base_id")
+    if not isinstance(knowledge_base_id, str) or not knowledge_base_id:
+        raise HTTPException(
+            status_code=403, detail={"code": "KNOWLEDGE_INDEX_AUTHORITY_REQUIRED"}
+        )
+    identity_values = (document_id, run_id, revision)
+    if any(not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", value) for value in identity_values):
+        raise HTTPException(status_code=400, detail={"code": "INVALID_INDEX_RUN_IDENTITY"})
+    identity = DoclingWorkerIdentity(
+        tenant_id=scope.tenant_id,
+        knowledge_base_id=knowledge_base_id,
+        document_id=document_id,
+        run_id=run_id,
+        revision=revision,
+    )
+    filename = Path(file.filename or "document.pdf").name
+    if Path(filename).suffix.lower() != ".pdf":
+        raise HTTPException(status_code=415, detail={"code": "DOCUMENT_TYPE_UNSUPPORTED"})
+    temp_path = Path(RAG_UPLOAD_DIR) / f"structured-{uuid.uuid4().hex}.pdf"
+    total = 0
+    try:
+        async with aiofiles.open(temp_path, "wb") as target:
+            while chunk := await file.read(1024 * 1024):
+                total += len(chunk)
+                if total > 15 * 1024 * 1024:
+                    raise HTTPException(status_code=413, detail={"code": "DOCUMENT_TOO_LARGE"})
+                await target.write(chunk)
+        if total == 0:
+            raise HTTPException(status_code=400, detail={"code": "DOCUMENT_EMPTY"})
+        try:
+            result_path = Path(RAG_UPLOAD_DIR) / f"structured-result-{uuid.uuid4().hex}.json"
+            return await request.app.state.docling_workers.parse(
+                identity,
+                temp_path,
+                filename,
+                result_path,
+            )
+        except DoclingWorkerCancelledError:
+            raise HTTPException(
+                status_code=409, detail={"code": "DOCLING_PARSE_CANCELLED"}
+            ) from None
+        except DoclingWorkerError as error:
+            if error.code == "DOCLING_PARSE_QUEUE_FULL":
+                raise HTTPException(status_code=503, detail={"code": error.code}, headers={"Retry-After": "5"}) from None
+            logger.warning(
+                "[document-parser] parser=docling stage=%s errorType=%s stableErrorCode=%s",
+                error.stage,
+                error.error_type,
+                error.code,
+            )
+            raise HTTPException(status_code=422, detail={"code": error.code}) from None
+        except DoclingModelsNotReadyError as error:
+            logger.warning(
+                "[document-parser] parser=docling stage=%s errorType=%s stableErrorCode=%s",
+                error.stage,
+                type(error).__name__,
+                error.code,
+            )
+            raise HTTPException(status_code=503, detail={"code": error.code}) from None
+        except ImportError as error:
+            logger.warning(
+                "[document-parser] parser=docling stage=model_init errorType=%s "
+                "stableErrorCode=DOCLING_NOT_AVAILABLE",
+                type(error).__name__,
+            )
+            raise HTTPException(status_code=503, detail={"code": "DOCLING_NOT_AVAILABLE"}) from None
+        except DoclingParserError as error:
+            logger.warning(
+                "[document-parser] parser=docling stage=%s errorType=%s stableErrorCode=%s",
+                error.stage,
+                error.error_type,
+                error.code,
+            )
+            raise HTTPException(status_code=422, detail={"code": error.code}) from None
+        except Exception as error:
+            logger.warning(
+                "[document-parser] parser=docling stage=unknown errorType=%s "
+                "stableErrorCode=DOCLING_UNKNOWN_FAILED",
+                type(error).__name__,
+            )
+            raise HTTPException(
+                status_code=422, detail={"code": "DOCLING_UNKNOWN_FAILED"}
+            ) from None
+    finally:
+        await file.close()
+        try:
+            await aiofiles.os.remove(temp_path)
+        except FileNotFoundError:
+            pass
+
+
+@router.post("/knowledge/parse/{run_id}/cancel")
+async def cancel_knowledge_pdf_parse(
+    request: Request,
+    run_id: str,
+    document_id: str = Body(..., embed=True),
+    revision: str = Body(..., embed=True),
+):
+    scope = resolve_scope(request)
+    if _embedding_context_for_request(request) is None:
+        raise HTTPException(status_code=401, detail={"code": "DYNAMIC_EMBEDDING_REQUIRED"})
+    if request.state.user.get("knowledge_base_operation") != "INDEX":
+        raise HTTPException(status_code=403, detail={"code": "KNOWLEDGE_INDEX_AUTHORITY_REQUIRED"})
+    knowledge_base_id = request.state.user.get("knowledge_base_id")
+    if not isinstance(knowledge_base_id, str) or not knowledge_base_id:
+        raise HTTPException(status_code=403, detail={"code": "KNOWLEDGE_INDEX_AUTHORITY_REQUIRED"})
+    identity_values = (document_id, run_id, revision)
+    if any(not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", value) for value in identity_values):
+        raise HTTPException(status_code=400, detail={"code": "INVALID_INDEX_RUN_IDENTITY"})
+    result = await request.app.state.docling_workers.cancel(
+        DoclingWorkerIdentity(
+            tenant_id=scope.tenant_id,
+            knowledge_base_id=knowledge_base_id,
+            document_id=document_id,
+            run_id=run_id,
+            revision=revision,
+        )
+    )
+    worker_reason = (
+        "WORKER_FORCE_KILLED"
+        if result.get("killed")
+        else "WORKER_TERMINATED_AFTER_CANCEL"
+        if result.get("terminated")
+        else "WORKER_NOT_RUNNING"
+    )
+    log = logger.warning if result.get("killed") or not result.get("reaped", True) else logger.info
+    log(
+        "[document-parser] parser=docling stage=cancel tenantId=%s knowledgeBaseId=%s "
+        "documentId=%s runId=%s revision=%s workerId=%s status=%s reason=%s "
+        "terminated=%s killed=%s reaped=%s",
+        scope.tenant_id,
+        knowledge_base_id,
+        document_id,
+        run_id,
+        revision,
+        result.get("workerId"),
+        result["status"],
+        worker_reason,
+        result.get("terminated"),
+        result.get("killed"),
+        result.get("reaped"),
+    )
+    return result
+
+
+@router.post("/local/embed")
+async def embed_local_file(
+    document: StoreDocument, request: Request, entity_id: str = None
+):
+    user_id = get_user_id(request, entity_id)
+    embedding_context = _embedding_context_for_request(request)
+    file_path = validate_file_path(RAG_UPLOAD_DIR, document.filepath)
+
+    # Check if the file exists and if it is within the allowed upload directory
+    if file_path is None or not os.path.exists(file_path):
+        logger.warning(
+            "Path validation failed for local embed | route=local_embed | user_id=%s | file_id=%s | filename=%s | requested_path=%s",
+            user_id,
+            document.file_id,
+            document.filename,
+            document.filepath,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=ERROR_MESSAGES.FILE_NOT_FOUND,
+        )
+
+    loader = None
+    try:
+        logger.info(
+            "Ingestion started | %s",
+            build_ingestion_context(
+                route_name="local_embed",
+                user_id=user_id,
+                file_id=document.file_id,
+                filename=document.filename,
+                content_type=document.file_content_type,
+                temp_file_path=file_path,
+            ),
+        )
+        loader, known_type, file_ext = get_loader(
+            document.filename, document.file_content_type, file_path
+        )
+        loop = asyncio.get_running_loop()
+        data = await loop.run_in_executor(
+            request.app.state.thread_pool, lambda: list(loader.lazy_load())
+        )
+
+        result = await store_data_in_vector_db(
+            data,
+            document.file_id,
+            user_id,
+            tenant_id=resolve_scope(request, entity_id).tenant_id,
+            clean_content=file_ext == "pdf",
+            executor=request.app.state.thread_pool,
+            route_name="local_embed",
+            filename=document.filename,
+            content_type=document.file_content_type,
+            temp_file_path=file_path,
+            embedding_context=embedding_context,
+        )
+
+        if result:
+            return {
+                "status": True,
+                "file_id": document.file_id,
+                "filename": document.filename,
+                "known_type": known_type,
+            }
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=ERROR_MESSAGES.DEFAULT(),
+            )
+    except HTTPException as http_exc:
+        logger.error(
+            "HTTP Exception in embed_local_file | route=local_embed | user_id=%s | file_id=%s | filename=%s | status=%d | detail=%s",
+            user_id,
+            document.file_id,
+            document.filename,
+            http_exc.status_code,
+            "RAG request failed",
+        )
+        raise http_exc
+    except Exception as e:
+        logger.error(
+            "Unhandled exception in embed_local_file | route=local_embed | user_id=%s | file_id=%s | filename=%s | error=%s | traceback=%s",
+            user_id,
+            document.file_id,
+            document.filename,
+            type(e).__name__,
+            "<redacted>",
+        )
+        if "No pandoc was found" in type(e).__name__:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=ERROR_MESSAGES.PANDOC_NOT_INSTALLED,
+            )
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=ERROR_MESSAGES.DEFAULT("RAG operation failed"),
+            )
+    finally:
+        # Clean up temporary UTF-8 file if it was created for encoding conversion
+        if loader is not None:
+            cleanup_temp_encoding_file(loader)
+
+
+@router.post("/embed")
+async def embed_file(
+    request: Request,
+    file_id: str = Form(...),
+    file: UploadFile = File(...),
+    entity_id: str = Form(None),
+    chunk_size: Optional[int] = Query(None),
+    chunk_overlap: Optional[int] = Query(None),
+):
+    response_status = True
+    response_message = "File processed successfully."
+    known_type = None
+
+    user_id = get_user_id(request, entity_id)
+    embedding_context = _embedding_context_for_request(request)
+    resolved_chunk_size, resolved_chunk_overlap = _resolve_chunk_configuration(
+        chunk_size, chunk_overlap
+    )
+    validated_file_path = _make_unique_temp_path(user_id, file.filename)
+
+    if validated_file_path is None:
+        logger.warning(
+            "Path validation failed for embed | route=embed | user_id=%s | file_id=%s | filename=%s",
+            user_id,
+            file_id,
+            file.filename,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=ERROR_MESSAGES.DEFAULT("Invalid request"),
+        )
+
+    try:
+        logger.info(
+            "Ingestion started | %s",
+            build_ingestion_context(
+                route_name="embed",
+                user_id=user_id,
+                file_id=file_id,
+                filename=file.filename,
+                content_type=file.content_type,
+                temp_file_path=validated_file_path,
+            ),
+        )
+        os.makedirs(os.path.dirname(validated_file_path), exist_ok=True)
+        await save_upload_file_async(file, validated_file_path)
+        data, known_type, file_ext = await load_file_content(
+            file.filename,
+            file.content_type,
+            validated_file_path,
+            request.app.state.thread_pool,
+        )
+
+        logger.debug(
+            "Loading file | filename=%s | content_type=%s | file_ext=%s | known_type=%s",
+            file.filename,
+            file.content_type,
+            file_ext,
+            known_type,
+        )
+
+        result = await store_data_in_vector_db(
+            data=data,
+            file_id=file_id,
+            user_id=user_id,
+            tenant_id=resolve_scope(request, entity_id).tenant_id,
+            clean_content=file_ext == "pdf",
+            executor=request.app.state.thread_pool,
+            route_name="embed",
+            filename=file.filename,
+            content_type=file.content_type,
+            temp_file_path=validated_file_path,
+            embedding_context=embedding_context,
+            chunk_size=resolved_chunk_size,
+            chunk_overlap=resolved_chunk_overlap,
+        )
+
+        if not result:
+            response_status = False
+            response_message = "Failed to process/store the file data."
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to process/store the file data.",
+            )
+        elif "error" in result:
+            response_status = False
+            response_message = "Failed to process/store the file data."
+            if isinstance(result["error"], str):
+                response_message = result["error"]
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail="An unspecified error occurred.",
+                )
+    except HTTPException as http_exc:
+        response_status = False
+        response_message = "RAG request failed"
+        logger.error(
+            "HTTP Exception in embed_file | route=embed | user_id=%s | file_id=%s | filename=%s | status=%d | detail=%s",
+            user_id,
+            file_id,
+            file.filename,
+            http_exc.status_code,
+            "RAG request failed",
+        )
+        raise http_exc
+    except Exception as e:
+        response_status = False
+        response_message = f"Error during file processing: {type(e).__name__}"
+        logger.error(
+            "Error during file processing | route=embed | user_id=%s | file_id=%s | filename=%s | error=%s | traceback=%s",
+            user_id,
+            file_id,
+            file.filename,
+            type(e).__name__,
+            "<redacted>",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Error during file processing: {type(e).__name__}",
+        )
+    finally:
+        await cleanup_temp_file_async(validated_file_path)
+
+    return {
+        "status": response_status,
+        "message": response_message,
+        "file_id": file_id,
+        "filename": file.filename,
+        "known_type": known_type,
+        "chunk_count": len(result.get("ids", [])),
+    }
+
+
+@router.get("/documents/{id}/context")
+async def load_document_context(request: Request, id: str, entity_id: str = None):
+    ids = [id]
+    scope = resolve_scope(request, entity_id)
+    embedding_context = _embedding_context_for_request(request)
+    read_kwargs = _dynamic_read_kwargs(embedding_context)
+    try:
+        if isinstance(vector_store, AsyncPgVector):
+            existing_ids = await vector_store.get_filtered_ids(
+                ids,
+                owners=scope.owners,
+                tenant_id=scope.tenant_id,
+                executor=request.app.state.thread_pool,
+                **read_kwargs,
+            )
+            documents = await vector_store.get_documents_by_ids(
+                ids,
+                owners=scope.owners,
+                tenant_id=scope.tenant_id,
+                executor=request.app.state.thread_pool,
+                **read_kwargs,
+            )
+        else:
+            existing_ids = vector_store.get_filtered_ids(
+                ids, owners=scope.owners, tenant_id=scope.tenant_id, **read_kwargs
+            )
+            documents = vector_store.get_documents_by_ids(
+                ids, owners=scope.owners, tenant_id=scope.tenant_id, **read_kwargs
+            )
+
+        # A file outside the caller's scope reads as absent rather than refused,
+        # so this route is not an existence oracle over the deployment.
+        if not all(id in existing_ids for id in ids):
+            raise HTTPException(
+                status_code=404, detail="The specified file_id was not found"
+            )
+
+        # Ensure documents list is not empty
+        if not documents:
+            raise HTTPException(
+                status_code=404, detail="No document found for the given ID"
+            )
+
+        return process_documents(_order_documents_by_chunk_index(documents))
+    except HTTPException as http_exc:
+        logger.error(
+            "HTTP Exception in load_document_context | Status: %d | Detail: %s",
+            http_exc.status_code,
+            "RAG request failed",
+        )
+        raise http_exc
+    except Exception as e:
+        logger.error(
+            "Error loading document context | Document ID: %s | Error: %s | Traceback: %s",
+            id,
+            type(e).__name__,
+            "<redacted>",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=ERROR_MESSAGES.DEFAULT("RAG operation failed"),
+        )
+
+
+@router.post("/embed-upload")
+async def embed_file_upload(
+    request: Request,
+    file_id: str = Form(...),
+    uploaded_file: UploadFile = File(...),
+    entity_id: str = Form(None),
+):
+    user_id = get_user_id(request, entity_id)
+    embedding_context = _embedding_context_for_request(request)
+
+    validated_temp_file_path = _make_unique_temp_path(user_id, uploaded_file.filename)
+
+    if validated_temp_file_path is None:
+        logger.warning(
+            "Path validation failed for embed-upload | route=embed_upload | user_id=%s | file_id=%s | filename=%s",
+            user_id,
+            file_id,
+            uploaded_file.filename,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=ERROR_MESSAGES.DEFAULT("Invalid request"),
+        )
+
+    try:
+        logger.info(
+            "Ingestion started | %s",
+            build_ingestion_context(
+                route_name="embed_upload",
+                user_id=user_id,
+                file_id=file_id,
+                filename=uploaded_file.filename,
+                content_type=uploaded_file.content_type,
+                temp_file_path=validated_temp_file_path,
+            ),
+        )
+        os.makedirs(os.path.dirname(validated_temp_file_path), exist_ok=True)
+        await save_upload_file_async(uploaded_file, validated_temp_file_path)
+        data, known_type, file_ext = await load_file_content(
+            uploaded_file.filename,
+            uploaded_file.content_type,
+            validated_temp_file_path,
+            request.app.state.thread_pool,
+        )
+
+        result = await store_data_in_vector_db(
+            data,
+            file_id,
+            user_id,
+            tenant_id=resolve_scope(request, entity_id).tenant_id,
+            clean_content=file_ext == "pdf",
+            executor=request.app.state.thread_pool,
+            route_name="embed_upload",
+            filename=uploaded_file.filename,
+            content_type=uploaded_file.content_type,
+            temp_file_path=validated_temp_file_path,
+            embedding_context=embedding_context,
+        )
+
+        if not result:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to process/store the file data.",
+            )
+    except HTTPException as http_exc:
+        logger.error(
+            "HTTP Exception in embed_file_upload | route=embed_upload | user_id=%s | file_id=%s | filename=%s | status=%d | detail=%s",
+            user_id,
+            file_id,
+            uploaded_file.filename,
+            http_exc.status_code,
+            "RAG request failed",
+        )
+        raise http_exc
+    except Exception as e:
+        logger.error(
+            "Error during file processing | route=embed_upload | user_id=%s | file_id=%s | filename=%s | error=%s | traceback=%s",
+            user_id,
+            file_id,
+            uploaded_file.filename,
+            type(e).__name__,
+            "<redacted>",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Error during file processing: {type(e).__name__}",
+        )
+    finally:
+        await cleanup_temp_file_async(validated_temp_file_path)
+
+    return {
+        "status": True,
+        "message": "File processed successfully.",
+        "file_id": file_id,
+        "filename": uploaded_file.filename,
+        "known_type": known_type,
+    }
+
+
+@router.post("/query_multiple")
+async def query_embeddings_by_file_ids(request: Request, body: QueryMultipleBody):
+    scope = resolve_scope(request, body.entity_id)
+    embedding_context = _embedding_context_for_request(request)
+    try:
+        if embedding_context is None:
+            embedding = await asyncio.get_running_loop().run_in_executor(
+                request.app.state.query_pool, get_cached_query_embedding, body.query
+            )
+            query_filter = scope.predicate(files_clause(body.file_ids))
+        else:
+            result = await _embed_dynamic_inputs(embedding_context, [body.query])
+            embedding = result.vectors[0]
+            query_filter = scope.predicate(
+                files_clause(body.file_ids),
+                embedding_fingerprint_clause(embedding_context.fingerprint),
+            )
+
+        if body.file_revisions is not None:
+            if set(body.file_revisions) != set(body.file_ids):
+                raise HTTPException(status_code=400, detail={"code": "INVALID_RETRIEVAL_REVISION_SCOPE"})
+            revision_clauses = []
+            for revision_file, revision in body.file_revisions.items():
+                clause = file_clause(revision_file)
+                if revision is not None:
+                    if not isinstance(revision, str) or len(revision) != 64 or any(c not in "0123456789abcdef" for c in revision):
+                        raise HTTPException(status_code=400, detail={"code": "INVALID_RETRIEVAL_REVISION_SCOPE"})
+                    clause = {"$and": [clause, {"retrieval_revision": {"$eq": revision}}]}
+                revision_clauses.append(clause)
+            query_filter = {"$and": [query_filter, {"$or": revision_clauses}]} if revision_clauses else scope.predicate(files_clause([]))
+
+        # Perform similarity search with the query embedding and filter by the file_ids in metadata
+        if isinstance(vector_store, AsyncPgVector):
+            documents = await vector_store.asimilarity_search_with_score_by_vector(
+                embedding,
+                k=body.k,
+                filter=query_filter,
+                executor=request.app.state.query_pool,
+            )
+        else:
+            documents = await asyncio.get_running_loop().run_in_executor(
+                request.app.state.query_pool,
+                lambda: vector_store.similarity_search_with_score_by_vector(embedding, k=body.k, filter=query_filter),
+            )
+
+        documents = _apply_distance_threshold(documents)
+
+        # Ensure documents list is not empty
+        if not documents:
+            raise HTTPException(
+                status_code=404, detail="No documents found for the given query"
+            )
+
+        return documents
+    except HTTPException as http_exc:
+        logger.error(
+            "HTTP Exception in query_embeddings_by_file_ids | Status: %d | Detail: %s",
+            http_exc.status_code,
+            "RAG request failed",
+        )
+        raise http_exc
+    except LoreHelmEmbeddingError as embedding_error:
+        _log_dynamic_embedding_error(embedding_error, "query_by_file_ids")
+        raise _dynamic_embedding_http_exception(embedding_error) from None
+    except Exception as e:
+        logger.error(
+            "Error in query multiple embeddings | File IDs: %s | Query: %s | Error: %s | Traceback: %s",
+            body.file_ids,
+            "<redacted>",
+            type(e).__name__,
+            "<redacted>",
+        )
+        raise HTTPException(status_code=500, detail=type(e).__name__)
+
+
+@router.post("/text")
+async def extract_text_from_file(
+    request: Request,
+    file_id: str = Form(...),
+    file: UploadFile = File(...),
+    entity_id: str = Form(None),
+):
+    """
+    Extract text content from an uploaded file without creating embeddings.
+    Returns the raw text content for text parsing purposes.
+    """
+    user_id = get_user_id(request, entity_id, persistent=False)
+    validated_temp_file_path = _make_unique_temp_path(user_id, file.filename)
+
+    if validated_temp_file_path is None:
+        logger.warning("Path validation failed for text extraction: %s", file.filename)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=ERROR_MESSAGES.DEFAULT("Invalid request"),
+        )
+
+    try:
+        os.makedirs(os.path.dirname(validated_temp_file_path), exist_ok=True)
+        await save_upload_file_async(file, validated_temp_file_path)
+        data, known_type, file_ext = await load_file_content(
+            file.filename,
+            file.content_type,
+            validated_temp_file_path,
+            request.app.state.thread_pool,
+            raw_text=True,
+        )
+
+        # Extract text content from loaded documents
+        text_content = extract_text_from_documents(data, file_ext)
+
+        return {
+            "text": text_content,
+            "file_id": file_id,
+            "filename": file.filename,
+            "known_type": known_type,
+        }
+
+    except HTTPException as http_exc:
+        logger.error(
+            "HTTP Exception in extract_text_from_file | Status: %d | Detail: %s",
+            http_exc.status_code,
+            http_exc.detail,
+        )
+        raise http_exc
+    except Exception as e:
+        logger.error(
+            "Error during text extraction | File: %s | Error: %s | Traceback: %s",
+            file.filename,
+            str(e),
+            traceback.format_exc(),
+        )
+        if "No pandoc was found" in str(e):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=ERROR_MESSAGES.PANDOC_NOT_INSTALLED,
+            )
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Error during text extraction: {str(e)}",
+            )
+    finally:
+        await cleanup_temp_file_async(validated_temp_file_path)

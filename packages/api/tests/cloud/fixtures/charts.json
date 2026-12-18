@@ -1,0 +1,177 @@
+[
+  {
+    "name": "generate_funnel_chart",
+    "description": "Generate a funnel chart to visualize the progressive reduction of data as it passes through stages, such as, the conversion rates of users from visiting a website to completing a purchase.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "category": {
+                "type": "string"
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "category",
+              "value"
+            ]
+          },
+          "description": "Data for funnel chart, such as, [{ category: '浏览网站', value: 50000 }, { category: '放入购物车', value: 35000 }, { category: '生成订单', value: 25000 }, { category: '支付订单', value: 15000 }, { category: '完成交易', value: 8000 }]."
+        },
+        "style": {
+          "description": "Style configuration for the chart with a JSON object, optional.",
+          "type": "object",
+          "properties": {
+            "backgroundColor": {
+              "description": "Background color of the chart, such as, '#fff'.",
+              "type": "string"
+            },
+            "palette": {
+              "description": "Color palette for the chart, it is a collection of colors.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "texture": {
+              "default": "default",
+              "description": "Set the texture for the chart, optional, default is 'default'. 'rough' refers to hand-drawn style.",
+              "type": "string",
+              "enum": [
+                "default",
+                "rough"
+              ]
+            }
+          }
+        },
+        "theme": {
+          "default": "default",
+          "description": "Set the theme for the chart, optional, default is 'default'.",
+          "type": "string",
+          "enum": [
+            "default",
+            "academy",
+            "dark"
+          ]
+        },
+        "width": {
+          "default": 600,
+          "description": "Set the width of chart, default is 600.",
+          "type": "number"
+        },
+        "height": {
+          "default": 400,
+          "description": "Set the height of chart, default is 400.",
+          "type": "number"
+        },
+        "title": {
+          "default": "",
+          "description": "Set the title of chart.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  {
+    "name": "generate_radar_chart",
+    "description": "Generate a radar chart to display multidimensional data (four dimensions or more), such as, evaluate Huawei and Apple phones in terms of five dimensions: ease of use, functionality, camera, benchmark scores, and battery life.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "value": {
+                "type": "number"
+              },
+              "group": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ]
+          },
+          "description": "Data for radar chart, it should be an array of objects, each object contains a `name` field and a `value` field, such as, [{ name: 'Design', value: 70 }], when the data is grouped by `group`, the `group` field is required, such as, [{ name: 'Design', value: 70, group: 'Huawei' }]."
+        },
+        "style": {
+          "description": "Style configuration for the chart with a JSON object, optional.",
+          "type": "object",
+          "properties": {
+            "backgroundColor": {
+              "description": "Background color of the chart, such as, '#fff'.",
+              "type": "string"
+            },
+            "palette": {
+              "description": "Color palette for the chart, it is a collection of colors.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "texture": {
+              "default": "default",
+              "description": "Set the texture for the chart, optional, default is 'default'. 'rough' refers to hand-drawn style.",
+              "type": "string",
+              "enum": [
+                "default",
+                "rough"
+              ]
+            },
+            "lineWidth": {
+              "description": "Line width for the lines of chart, such as 4.",
+              "type": "number"
+            }
+          }
+        },
+        "theme": {
+          "default": "default",
+          "description": "Set the theme for the chart, optional, default is 'default'.",
+          "type": "string",
+          "enum": [
+            "default",
+            "academy",
+            "dark"
+          ]
+        },
+        "width": {
+          "default": 600,
+          "description": "Set the width of chart, default is 600.",
+          "type": "number"
+        },
+        "height": {
+          "default": 400,
+          "description": "Set the height of chart, default is 400.",
+          "type": "number"
+        },
+        "title": {
+          "default": "",
+          "description": "Set the title of chart.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  }
+]

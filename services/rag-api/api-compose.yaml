@@ -1,0 +1,28 @@
+version: '3.8'
+
+services:
+  rag_api:
+    build: .
+    ports:
+      - '8000:8000'
+    volumes:
+      - ./uploads:/app/uploads
+      - rag_model_cache:/app/.cache/huggingface
+    environment:
+      - HF_HOME=/app/.cache/huggingface
+      - DOCLING_ARTIFACTS_PATH=/app/.cache/huggingface/docling-artifacts
+      - HF_HUB_OFFLINE=1
+      - TRANSFORMERS_OFFLINE=1
+      - HTTP_PROXY=
+      - HTTPS_PROXY=
+      - ALL_PROXY=
+      - http_proxy=
+      - https_proxy=
+      - all_proxy=
+    env_file:
+      - .env
+
+volumes:
+  pgdata2:
+  rag_model_cache:
+    name: rag_model_cache

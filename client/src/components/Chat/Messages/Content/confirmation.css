@@ -1,0 +1,163 @@
+.cloud-confirmation {
+  --cloud-confirm-tone: color-mix(in srgb, var(--rate-accent) 65%, var(--text-primary));
+  margin: 0.5rem 0;
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--rate-accent) 20%, var(--border-light));
+  border-radius: 0.875rem;
+  padding: 0.75rem 0.875rem;
+  color: var(--text-primary);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--rate-accent) 6%, var(--surface-primary)),
+    var(--surface-primary)
+  );
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--rate-accent) 4%, transparent);
+  font-size: 0.875rem;
+}
+.cloud-confirmation-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.cloud-confirmation-icon {
+  display: flex;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.6rem;
+  background: color-mix(in srgb, var(--rate-accent) 11%, var(--surface-primary));
+  color: var(--cloud-confirm-tone);
+}
+.cloud-confirmation-countdown {
+  flex-shrink: 0;
+  max-width: 50%;
+  color: var(--cloud-confirm-tone);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.cloud-confirmation-note {
+  margin-top: 0.4rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+.cloud-confirmation-destination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.6rem;
+  background: color-mix(in srgb, var(--rate-accent) 5%, var(--surface-primary));
+  font-size: 0.75rem;
+}
+.cloud-confirmation-destination code {
+  margin-left: auto;
+  color: var(--text-secondary);
+}
+.cloud-confirmation-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem 0.75rem;
+  margin-top: 0.5rem;
+}
+.cloud-confirmation-data {
+  min-width: 0;
+  flex: 1 1 12rem;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+.cloud-confirmation-data summary {
+  width: fit-content;
+  border-radius: 0.4rem;
+  padding: 0.375rem 0;
+  cursor: pointer;
+}
+.cloud-confirmation-data summary:hover,
+.cloud-confirmation-data summary:focus-visible {
+  color: var(--cloud-confirm-tone);
+}
+.cloud-confirmation-data summary:focus-visible {
+  outline: 2px solid var(--cloud-confirm-tone);
+  outline-offset: 2px;
+}
+.cloud-confirmation-data pre {
+  max-height: 8rem;
+  overflow: auto;
+  margin-top: 0.5rem;
+  padding: 0.625rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 0.6rem;
+  background: var(--surface-primary);
+  line-height: 1.6;
+}
+.cloud-confirmation-actions,
+.cloud-confirmation-retry {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.5rem;
+}
+.cloud-confirmation-actions {
+  margin-left: auto;
+}
+.cloud-confirmation-retry {
+  margin-top: 0.5rem;
+}
+.cloud-confirmation-retry p {
+  margin-right: auto;
+}
+.cloud-confirmation button {
+  min-height: 2rem;
+  height: auto;
+  border-radius: 0.625rem;
+  font-size: 0.75rem;
+  white-space: normal;
+}
+.cloud-confirmation button:focus:not(:focus-visible) {
+  outline: none;
+  box-shadow: none;
+}
+.cloud-confirmation button:focus-visible {
+  outline: 2px solid var(--cloud-confirm-tone);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+.cloud-confirmation button.cloud-confirmation-allow {
+  color: var(--cloud-confirm-tone);
+  border: 1px solid color-mix(in srgb, var(--rate-accent) 34%, var(--border-light));
+  background: color-mix(in srgb, var(--rate-accent) 13%, var(--surface-primary));
+}
+.cloud-confirmation button.cloud-confirmation-allow:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--rate-accent) 21%, var(--surface-primary));
+}
+.cloud-confirmation button.cloud-confirmation-allow:active:not(:disabled) {
+  background: color-mix(in srgb, var(--rate-accent) 25%, var(--surface-primary));
+}
+@media (max-width: 480px) {
+  .cloud-confirmation {
+    padding: 0.625rem 0.75rem;
+  }
+  .cloud-confirmation-heading {
+    flex-wrap: wrap;
+  }
+  .cloud-confirmation-countdown {
+    max-width: 100%;
+    margin-left: 2.25rem;
+    text-align: left;
+  }
+  .cloud-confirmation-destination code {
+    width: 100%;
+    margin-left: 1.375rem;
+  }
+  .cloud-confirmation-retry {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+}

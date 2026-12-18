@@ -1,0 +1,94 @@
+:root {
+  --rate-navigation-art: url('/assets/backgrounds/lorehelm-sidebar.png');
+  --rate-workspace-art: url('/assets/backgrounds/lorehelm-content.png');
+  --lorehelm-art: url('/assets/backgrounds/lorehelm-workspace.png');
+}
+
+html[data-lorehelm-appearance='ember'] {
+  --rate-navigation-art: none;
+  --rate-workspace-art: url('/assets/atmosphere/horizon.webp');
+  --lorehelm-art: var(--rate-workspace-art);
+  --rate-card-art: var(--rate-workspace-art);
+  --rate-warm-card-art: url('/assets/atmosphere/forecast.webp');
+  --rate-card-base-hue: 12deg;
+  --rate-card-opacity: 0.24;
+  --rate-card-tint-opacity: 0.2;
+  --rate-banner-height: clamp(150px, 10vw, 178px);
+  --rate-hero-border: #682636;
+  --rate-hero-surface: radial-gradient(ellipse at 12% 0%, #732336, transparent 72%), #300f1b;
+  --rate-hero-ink: #fff9f6;
+  --rate-hero-copy: #f7e5e0;
+  --rate-hero-muted: #f8d6c8;
+  --rate-hero-pill-line: #f5c4b74d;
+  --rate-hero-pill-ink: #fff3ed;
+  --rate-hero-pill-fill: #38121bd4;
+  --rate-accent-default: #a52435;
+  --surface-submit: color-mix(in srgb, var(--rate-accent) 82%, #31151b);
+  --surface-submit-hover: color-mix(in srgb, var(--rate-accent) 68%, #31151b);
+}
+
+html[data-lorehelm-appearance='ember']:not(.dark) {
+  --rate-ui-page: #fff;
+  --rate-ui-card: #fff;
+  --rate-ui-card-subtle: #fafafa;
+  --rate-ui-border: #e5e5e5;
+  --rate-ui-ink: #292428;
+  --rate-ui-muted: #5b5558;
+  --text-primary: var(--rate-ui-ink);
+  --text-secondary: var(--rate-ui-muted);
+  --surface-primary: #fff;
+  --surface-primary-alt: #fff;
+  --surface-secondary: #fff;
+  --surface-dialog: #fff;
+  --border-light: var(--rate-ui-border);
+}
+
+html[data-lorehelm-appearance='ember']:is([data-rate-accent='default'], :not([data-rate-accent])) {
+  --rate-accent-soft: #fbecef;
+  --rate-accent-selection: #f2c5cd;
+}
+
+html[data-lorehelm-appearance='ember']:not(.dark)
+  :is(.lorehelm-content-surface, .lorehelm-index-surface) {
+  background: var(--surface-primary);
+}
+
+html[data-lorehelm-appearance='ember'] .rate-navigation-item[aria-current='page'] {
+  background: var(--surface-submit);
+  color: white;
+  box-shadow: none;
+}
+
+html[data-lorehelm-appearance='ember']:not(.dark) .lorehelm-chat-background,
+html[data-lorehelm-appearance='ember']:not(.dark) .lorehelm-animated-workspace {
+  --lorehelm-background-motion-tint: linear-gradient(
+    115deg,
+    rgb(255 255 255 / 96%),
+    rgb(255 255 255 / 88%)
+  );
+  --lorehelm-background-tint: var(--lorehelm-background-motion-tint);
+  --lorehelm-background-pending: var(--lorehelm-background-tint), var(--lorehelm-background-image);
+}
+
+html[data-lorehelm-appearance='ember'] .resource-card-surface:has(> .resource-card-backdrop) {
+  --text-primary: #30292c;
+  --text-secondary: #60595c;
+  --text-secondary-alt: #61585b;
+  --text-tertiary: #655d60;
+  --rate-ui-ink: var(--text-primary);
+  --rate-ui-muted: var(--text-secondary);
+  --surface-primary-alt: #fff;
+  --surface-secondary: #fafafa;
+  --surface-secondary-alt: #f3f3f3;
+  --surface-tertiary: #eee;
+  --surface-hover: var(--rate-accent-soft);
+  --border-light: #e5e5e5;
+  --border-medium: #d5d5d5;
+  --border-heavy: #c6c6c6;
+}
+
+@media (max-width: 600px) {
+  html[data-lorehelm-appearance='ember'] {
+    --rate-banner-height: 180px;
+  }
+}

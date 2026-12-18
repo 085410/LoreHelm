@@ -1,0 +1,1316 @@
+{
+  "source": "https://open.cherryin.net/api/pricing",
+  "checkedAt": "2026-10-22",
+  "data": [
+    {
+      "model_name": "anthropic/claude-sonnet-4.6",
+      "tags": "推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "bytedance/seedream-4.5",
+      "tags": "图像生成",
+      "supported_endpoint_types": [
+        "image-generation"
+      ]
+    },
+    {
+      "model_name": "deepseek/deepseek-v3.2(free)",
+      "tags": "推理,工具,开放权重,128K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5.3-chat",
+      "tags": "工具,128K",
+      "supported_endpoint_types": [
+        "openai-response",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "agent/deepseek-v4-flash",
+      "tags": "推理,工具,开放权重,1M",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "anthropic/claude-sonnet-4.5",
+      "tags": "推理,工具,视觉,文件,200K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "anthropic/claude-sonnet-5.5",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "moonshotai/kimi-k2.6",
+      "tags": "推理,工具,视觉,视频,文件,开放权重,256K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "z-ai/glm-5.2",
+      "tags": "推理,工具,开放权重,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "anthropic/claude-haiku-4.5",
+      "tags": "推理,工具,视觉,文件,200K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-4o",
+      "tags": "工具,视觉,128K",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-6-sol",
+      "tags": "推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "openai-response",
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3.5-flash",
+      "tags": "推理,工具,视觉,视频,1M",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "google/gemini-3.1-flash-image-preview",
+      "tags": "图像生成,图像编辑,推理,64K",
+      "supported_endpoint_types": [
+        "gemini",
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-image-2",
+      "tags": "图像生成,图像编辑",
+      "supported_endpoint_types": [
+        "image-generation"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen-image-edit-2509",
+      "tags": "图像编辑,开放权重",
+      "supported_endpoint_types": [
+        "image-edit"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3.8-flash",
+      "tags": "推理,工具,视觉,视频,1M",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "anthropic/claude-fable-5.1",
+      "tags": "推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "bytedance/seed-oss-36b-instruct(free)",
+      "tags": "推理,工具,开放权重,512K",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "minimax/minimax-m2.7",
+      "tags": "代码,推理,工具,开放权重,200K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "moonshotai/kimi-k2.5",
+      "tags": "推理,工具,视觉,视频,文件,开放权重,256K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5.5",
+      "tags": "推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "openai-response",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "x-ai/grok-4.6",
+      "tags": "推理,工具,视觉,文件,500K",
+      "supported_endpoint_types": [
+        "openai",
+        "openai-response"
+      ]
+    },
+    {
+      "model_name": "anthropic/claude-opus-4.8",
+      "tags": "推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5-pro",
+      "tags": "推理,工具,视觉,文件,400K",
+      "supported_endpoint_types": [
+        "openai-response"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen-image-2.0",
+      "tags": "图像生成",
+      "supported_endpoint_types": [
+        "image-generation"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3-30b-a3b-instruct-2507(free)",
+      "tags": "工具,开放权重,256K",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "qwen/z-image-turbo",
+      "tags": "图像生成",
+      "supported_endpoint_types": [
+        "image-generation"
+      ]
+    },
+    {
+      "model_name": "openai/o1",
+      "tags": "推理,工具,视觉,200K",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "anthropic/claude-haiku-5.5",
+      "tags": "推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "bytedance/seedream-5.0-lite",
+      "tags": "图像生成",
+      "supported_endpoint_types": [
+        "image-generation"
+      ]
+    },
+    {
+      "model_name": "minimax/minimax-m2.5",
+      "tags": "代码,推理,工具,开放权重,200K",
+      "supported_endpoint_types": [
+        "openai"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5.1",
+      "tags": "推理,工具,视觉,文件,400K",
+      "supported_endpoint_types": [
+        "openai-response",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5.1-chat",
+      "tags": "工具,视觉,文件,128K",
+      "supported_endpoint_types": [
+        "openai-response",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3-vl-30b-a3b-instruct(free)",
+      "tags": "工具,视觉,视频,开放权重,256K",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3-vl-plus",
+      "tags": "工具,视觉,视频,256K",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "agent/qwen3.8-max",
+      "tags": "推理,工具,视觉,视频,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "google/gemini-2.5-flash",
+      "tags": "推理,工具,视觉,视频,音频,文件,1M",
+      "supported_endpoint_types": [
+        "gemini",
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "google/gemini-4-argon",
+      "tags": "推理,工具,视觉,视频,音频,文件,1M",
+      "supported_endpoint_types": [
+        "gemini",
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen-image-plus",
+      "tags": "图像生成",
+      "supported_endpoint_types": [
+        "image-generation"
+      ]
+    },
+    {
+      "model_name": "google/gemini-3.8-flash",
+      "tags": "推理,工具,视觉,视频,音频,文件,1M",
+      "supported_endpoint_types": [
+        "gemini",
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "moonshotai/kimi-k2.7-code",
+      "tags": "代码,推理,工具,视觉,视频,文件,开放权重,256K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-4.1-nano",
+      "tags": "工具,视觉,1M",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5.2-chat",
+      "tags": "工具,视觉,文件,128K",
+      "supported_endpoint_types": [
+        "openai-response",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5.6-terra",
+      "tags": "推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "openai-response",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-image-2.5-flare",
+      "tags": "图像生成,图像编辑",
+      "supported_endpoint_types": [
+        "image-generation",
+        "image-edit"
+      ]
+    },
+    {
+      "model_name": "agent/glm-5",
+      "tags": "推理,工具,开放权重,200K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "agent/kimi-k2.7-code",
+      "tags": "代码,推理,工具,视觉,视频,文件,开放权重,256K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "agent/qwen3.7-max",
+      "tags": "推理,工具,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "anthropic/claude-opus-4.6",
+      "tags": "推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5.4-mini",
+      "tags": "推理,工具,视觉,文件,400K",
+      "supported_endpoint_types": [
+        "openai-response",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen-image-edit-2509(free)",
+      "tags": "图像编辑,开放权重",
+      "supported_endpoint_types": [
+        "image-generation"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3-vl-30b-a3b-thinking(free)",
+      "tags": "推理,工具,视觉,视频,开放权重,256K",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "anthropic/claude-sonnet-4",
+      "tags": "推理,工具,视觉,文件,200K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-4.1-mini",
+      "tags": "工具,视觉,1M",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "agent/minimax-m2.5",
+      "tags": "代码,推理,工具,开放权重,200K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "anthropic/claude-sonnet-5",
+      "tags": "推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "baai/bge-m3",
+      "tags": "向量,开放权重,8K",
+      "supported_endpoint_types": [
+        "embeddings"
+      ]
+    },
+    {
+      "model_name": "google/gemini-3.5-flash",
+      "tags": "推理,工具,视觉,视频,音频,文件,1M",
+      "supported_endpoint_types": [
+        "gemini",
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3-coder-flash",
+      "tags": "代码,工具,1M",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3.5-4b(free)",
+      "tags": "推理,工具,视觉,视频,开放权重,256K",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "x-ai/grok-4.5",
+      "tags": "代码,推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "openai-response",
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "x-ai/grok-4.7",
+      "tags": "推理,工具,视觉",
+      "supported_endpoint_types": [
+        "openai",
+        "openai-response"
+      ]
+    },
+    {
+      "model_name": "kwai-kolors/kolors(free)",
+      "tags": "图像生成,开放权重",
+      "supported_endpoint_types": [
+        "image-generation"
+      ]
+    },
+    {
+      "model_name": "minimax/minimax-m2.7-highspeed",
+      "tags": "代码,推理,工具,开放权重,200K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-6-luna",
+      "tags": "推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "openai-response",
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen-image-2.0-pro",
+      "tags": "图像生成",
+      "supported_endpoint_types": [
+        "image-generation"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3-reranker-0.6b",
+      "tags": "重排序,开放权重,32K",
+      "supported_endpoint_types": [
+        "jina-rerank"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3.7-max",
+      "tags": "推理,工具,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "agent/qwen3-coder-30b-a3b-instruct(free)",
+      "tags": "代码,工具,开放权重,256K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "google/gemini-2.5-flash-lite",
+      "tags": "推理,工具,视觉,视频,音频,文件,1M",
+      "supported_endpoint_types": [
+        "gemini",
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "minimax/minimax-m2.5-highspeed",
+      "tags": "代码,推理,工具,开放权重,200K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "agent/qwen3.5-flash",
+      "tags": "推理,工具,视觉,视频,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "google/gemini-3.7-flash",
+      "tags": "推理,工具,视觉,视频,音频,文件,1M",
+      "supported_endpoint_types": [
+        "gemini",
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5-codex",
+      "tags": "代码,推理,工具,视觉,文件,400K",
+      "supported_endpoint_types": [
+        "openai-response"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5-mini",
+      "tags": "推理,工具,视觉,400K",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "anthropic/claude-opus-5",
+      "tags": "推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "deepseek/deepseek-v4-flash",
+      "tags": "推理,工具,开放权重,1M",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-4.1",
+      "tags": "工具,视觉,1M",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5-chat",
+      "tags": "工具,视觉,文件,128K",
+      "supported_endpoint_types": [
+        "openai-response",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5.4",
+      "tags": "推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "openai-response",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-image-2.5-sunburst",
+      "tags": "图像生成,图像编辑",
+      "supported_endpoint_types": [
+        "image-generation",
+        "image-edit"
+      ]
+    },
+    {
+      "model_name": "x-ai/grok-4-1-fast-non-reasoning",
+      "tags": "工具,2M",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "x-ai/grok-4.2-agents",
+      "tags": "推理,多智能体,视觉",
+      "supported_endpoint_types": [
+        "openai",
+        "openai-response"
+      ]
+    },
+    {
+      "model_name": "google/gemini-2.5-pro",
+      "tags": "推理,工具,视觉,视频,音频,文件,1M",
+      "supported_endpoint_types": [
+        "gemini",
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "google/gemini-3.1-pro-preview",
+      "tags": "推理,工具,视觉,视频,音频,文件,1M",
+      "supported_endpoint_types": [
+        "gemini",
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5-nano",
+      "tags": "推理,工具,视觉,文件,400K",
+      "supported_endpoint_types": [
+        "openai-response",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/o4-mini",
+      "tags": "推理,工具,视觉,200K",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen-image",
+      "tags": "图像生成",
+      "supported_endpoint_types": [
+        "image-generation"
+      ]
+    },
+    {
+      "model_name": "anthropic/claude-opus-4.7",
+      "tags": "推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "agent/kimi-k2.5",
+      "tags": "推理,工具,视觉,视频,文件,开放权重,256K",
+      "supported_endpoint_types": [
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "deepseek/deepseek-v4-flash-vision-exp",
+      "tags": "推理,工具,视觉,1M",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "google/gemini-2.5-flash-image",
+      "tags": "图像生成,图像编辑,32K",
+      "supported_endpoint_types": [
+        "gemini",
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/o3",
+      "tags": "推理,工具,视觉,200K",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen-image(free)",
+      "tags": "图像生成,开放权重",
+      "supported_endpoint_types": [
+        "image-generation"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3.5-35b-a3b(free)",
+      "tags": "推理,工具,视觉,视频,开放权重,256K",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3.7-plus",
+      "tags": "推理,工具,视觉,视频,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "anthropic/claude-fable-5",
+      "tags": "推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "google/gemini-3-flash-preview",
+      "tags": "推理,工具,视觉,视频,音频,文件,1M",
+      "supported_endpoint_types": [
+        "gemini",
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5.2-codex",
+      "tags": "代码,推理,工具,视觉,文件,400K",
+      "supported_endpoint_types": [
+        "openai-response"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen-image-edit(free)",
+      "tags": "图像编辑,开放权重",
+      "supported_endpoint_types": [
+        "image-generation"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3-embedding-0.6b(free)",
+      "tags": "向量,开放权重,32K",
+      "supported_endpoint_types": [
+        "embeddings"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3.8-max",
+      "tags": "推理,工具,视觉,视频,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "tencent/hunyuan-mt-7b(free)",
+      "tags": "翻译,开放权重",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "x-ai/grok-4.2",
+      "tags": "推理,工具,视觉",
+      "supported_endpoint_types": [
+        "openai",
+        "openai-response"
+      ]
+    },
+    {
+      "model_name": "minimax/minimax-m2.1",
+      "tags": "代码,推理,工具,开放权重,200K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "z-ai/glm-5",
+      "tags": "推理,工具,开放权重,200K",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "agent/glm-5.2",
+      "tags": "推理,工具,开放权重,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "agent/qwen3.6-plus",
+      "tags": "推理,工具,视觉,视频,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "moonshotai/kimi-k3",
+      "tags": "推理,工具,视觉,视频,文件,开放权重,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5.6-sol",
+      "tags": "推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "openai-response",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "agent/qwen3.5-plus",
+      "tags": "推理,工具,视觉,视频,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "deepseek/deepseek-flash",
+      "tags": "推理,工具,视觉,开放权重,1M",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5.1-codex",
+      "tags": "代码,推理,工具,视觉,文件,400K",
+      "supported_endpoint_types": [
+        "openai-response"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3.5-122b-a10b",
+      "tags": "推理,工具,视觉,视频,开放权重,256K",
+      "supported_endpoint_types": [
+        "openai"
+      ]
+    },
+    {
+      "model_name": "agent/minimax-m2.7",
+      "tags": "代码,推理,工具,开放权重,200K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "anthropic/claude-opus-4.5",
+      "tags": "推理,工具,视觉,文件,200K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3-embedding-0.6b",
+      "tags": "向量,开放权重,32K",
+      "supported_endpoint_types": [
+        "embeddings"
+      ]
+    },
+    {
+      "model_name": "wan/wan2.7-image",
+      "tags": "图像生成",
+      "supported_endpoint_types": [
+        "image-generation"
+      ]
+    },
+    {
+      "model_name": "z-ai/glm-5.1",
+      "tags": "推理,工具,开放权重,200K",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "agent/deepseek-v4-pro",
+      "tags": "推理,工具,开放权重,1M",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-4o-mini",
+      "tags": "工具,视觉,128K",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5.2",
+      "tags": "推理,工具,视觉,文件,400K",
+      "supported_endpoint_types": [
+        "openai-response",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5.4-nano",
+      "tags": "推理,工具,视觉,文件,400K",
+      "supported_endpoint_types": [
+        "openai-response",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3.6-plus",
+      "tags": "推理,工具,视觉,视频,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "z-ai/glm-5.3-flash",
+      "tags": "推理,工具,视觉,视频,开放权重,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "deepseek/deepseek-ocr(free)",
+      "tags": "OCR,开放权重",
+      "supported_endpoint_types": [
+        "openai"
+      ]
+    },
+    {
+      "model_name": "google/gemini-3-pro-preview",
+      "tags": "推理,工具,视觉,视频,音频,文件,1M",
+      "supported_endpoint_types": [
+        "gemini",
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "minimax/minimax-m2.1--lightning",
+      "tags": "代码,推理,工具,开放权重,200K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3-coder-30b-a3b-instruct(free)",
+      "tags": "代码,工具,开放权重,256K",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3-embedding-8b",
+      "tags": "向量,开放权重,32K",
+      "supported_endpoint_types": [
+        "embeddings"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3.5-397b-a17b",
+      "tags": "推理,工具,视觉,视频,开放权重,256K",
+      "supported_endpoint_types": [
+        "openai"
+      ]
+    },
+    {
+      "model_name": "wan/wan2.7-image-pro",
+      "tags": "图像生成",
+      "supported_endpoint_types": [
+        "image-generation"
+      ]
+    },
+    {
+      "model_name": "agent/deepseek-v3.2(free)",
+      "tags": "推理,工具,开放权重,128K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "agent/glm-5.1",
+      "tags": "推理,工具,开放权重,200K",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "anthropic/claude-opus-5.5",
+      "tags": "推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "baai/bge-m3(free)",
+      "tags": "向量,开放权重,8K",
+      "supported_endpoint_types": [
+        "embeddings"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-6-astra",
+      "tags": "推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "openai-response",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/o1-mini",
+      "tags": "推理,128K",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "bytedance/seedream-4.0",
+      "tags": "图像生成",
+      "supported_endpoint_types": [
+        "image-generation"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3.5-plus",
+      "tags": "推理,工具,视觉,视频,1M",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "x-ai/grok-4-1-fast-reasoning",
+      "tags": "推理,工具,2M",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "x-ai/grok-4.3",
+      "tags": "推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "openai",
+        "openai-response",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "agent/minimax-m2.5-highspeed",
+      "tags": "代码,推理,工具,开放权重,200K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "agent/minimax-m2.7-highspeed",
+      "tags": "代码,推理,工具,开放权重,200K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-image-1",
+      "tags": "图像生成,图像编辑",
+      "supported_endpoint_types": [
+        "image-generation"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3.5-27b",
+      "tags": "推理,工具,视觉,视频,开放权重,256K",
+      "supported_endpoint_types": [
+        "openai"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3.5-35b-a3b",
+      "tags": "推理,工具,视觉,视频,开放权重,256K",
+      "supported_endpoint_types": [
+        "openai"
+      ]
+    },
+    {
+      "model_name": "google/gemini-3-pro-image-preview",
+      "tags": "图像生成,图像编辑,推理,64K",
+      "supported_endpoint_types": [
+        "gemini",
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "google/gemini-3.1-flash-lite-preview",
+      "tags": "推理,工具,视觉,视频,音频,文件,1M",
+      "supported_endpoint_types": [
+        "gemini",
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5.3-codex",
+      "tags": "代码,推理,工具,视觉,文件,400K",
+      "supported_endpoint_types": [
+        "openai-response"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5.4-pro",
+      "tags": "推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "openai-response"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3-reranker-0.6b(free)",
+      "tags": "重排序,开放权重,32K",
+      "supported_endpoint_types": [
+        "jina-rerank"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3-reranker-8b",
+      "tags": "重排序,开放权重,32K",
+      "supported_endpoint_types": [
+        "jina-rerank"
+      ]
+    },
+    {
+      "model_name": "z-ai/glm-5.3",
+      "tags": "推理,工具,1M",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "agent/kimi-k2.6",
+      "tags": "推理,工具,视觉,视频,文件,开放权重,256K",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "BAAI/bge-reranker-v2-m3(free)",
+      "tags": "重排序,开放权重,8K",
+      "supported_endpoint_types": [
+        "jina-rerank"
+      ]
+    },
+    {
+      "model_name": "deepseek/deepseek-v4-pro",
+      "tags": "推理,工具,开放权重,1M",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "minimax/minimax-m3",
+      "tags": "代码,推理,工具,视觉,视频,开放权重,1M",
+      "supported_endpoint_types": [
+        "anthropic",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3-reranker-4b",
+      "tags": "重排序,开放权重,32K",
+      "supported_endpoint_types": [
+        "jina-rerank"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3.5-9b(free)",
+      "tags": "推理,工具,视觉,视频,开放权重,256K",
+      "supported_endpoint_types": [
+        "openai"
+      ]
+    },
+    {
+      "model_name": "BAAI/bge-reranker-v2-m3",
+      "tags": "重排序,开放权重,8K",
+      "supported_endpoint_types": [
+        "jina-rerank"
+      ]
+    },
+    {
+      "model_name": "google/gemini-3.6-flash",
+      "tags": "推理,工具,视觉,视频,音频,文件,1M",
+      "supported_endpoint_types": [
+        "gemini",
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5",
+      "tags": "推理,工具,视觉,400K",
+      "supported_endpoint_types": [
+        "openai",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-5.6-luna",
+      "tags": "推理,工具,视觉,文件,1M",
+      "supported_endpoint_types": [
+        "openai-response",
+        "anthropic"
+      ]
+    },
+    {
+      "model_name": "openai/gpt-6.1-sol",
+      "supported_endpoint_types": [
+        "openai-response",
+        "openai"
+      ]
+    },
+    {
+      "model_name": "qwen/qwen3-embedding-4b",
+      "tags": "向量,开放权重,32K",
+      "supported_endpoint_types": [
+        "embeddings"
+      ]
+    }
+  ]
+}
