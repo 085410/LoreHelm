@@ -50,12 +50,12 @@
     "typescript": "^5.9.3"
   },
   "peerDependencies": {
+    "@lorehelm/data-provider": "*",
     "jsonwebtoken": "^9.0.2",
     "klona": "^2.0.6",
-    "@lorehelm/data-provider": "*",
     "lodash": "^4.17.23",
     "meilisearch": "^0.38.0",
-    "mongoose": "^8.23.1",
+    "mongoose": "^8.24.15",
     "nanoid": "^3.3.7",
     "winston": "^3.17.0",
     "winston-daily-rotate-file": "^5.0.0"
